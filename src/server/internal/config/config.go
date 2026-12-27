@@ -27,6 +27,7 @@ type Config struct {
 	Database    Database `mapstructure:"database"`
 	Redis       Redis    `mapstructure:"redis"`
 	NATS        NATS     `mapstructure:"nats"`
+	Storage     Storage  `mapstructure:"storage"`
 	Auth        Auth     `mapstructure:"auth"`
 	ID          ID       `mapstructure:"id"`
 	Log         Log      `mapstructure:"log"`
@@ -83,6 +84,23 @@ type NATS struct {
 	OutboxBatchSize    int           `mapstructure:"outboxBatchSize"`
 	OutboxPollInterval time.Duration `mapstructure:"outboxPollInterval"`
 	OutboxLeaseTTL     time.Duration `mapstructure:"outboxLeaseTTL"`
+}
+
+// Storage 配置 S3 兼容对象存储（兼容 MinIO / AWS S3 / OSS / COS / R2）。
+type Storage struct {
+	Provider         string        `mapstructure:"provider"`
+	Endpoint         string        `mapstructure:"endpoint"`
+	PublicEndpoint   string        `mapstructure:"publicEndpoint"`
+	Region           string        `mapstructure:"region"`
+	Bucket           string        `mapstructure:"bucket"`
+	AccessKey        string        `mapstructure:"accessKey"`
+	SecretKey        string        `mapstructure:"secretKey"`
+	UsePathStyle     bool          `mapstructure:"usePathStyle"`
+	PresignPutTTL    time.Duration `mapstructure:"presignPutTTL"`
+	PresignGetTTL    time.Duration `mapstructure:"presignGetTTL"`
+	PendingTTL       time.Duration `mapstructure:"pendingTTL"`
+	MaxFileSizeBytes int64         `mapstructure:"maxFileSizeBytes"`
+	AllowedMIMEs     []string      `mapstructure:"allowedMimes"`
 }
 
 // Auth 配置 JWT、Redis 会话、Cookie、CSRF 与多租户登录域名映射。
@@ -171,6 +189,18 @@ func LoadFromDir(dir string) (Config, error) {
 		"nats.outboxBatchSize":           "NATS_OUTBOX_BATCH_SIZE",
 		"nats.outboxPollInterval":        "NATS_OUTBOX_POLL_INTERVAL",
 		"nats.outboxLeaseTTL":            "NATS_OUTBOX_LEASE_TTL",
+		"storage.provider":               "STORAGE_PROVIDER",
+		"storage.endpoint":               "STORAGE_ENDPOINT",
+		"storage.publicEndpoint":         "STORAGE_PUBLIC_ENDPOINT",
+		"storage.region":                 "STORAGE_REGION",
+		"storage.bucket":                 "STORAGE_BUCKET",
+		"storage.accessKey":              "STORAGE_ACCESS_KEY",
+		"storage.secretKey":              "STORAGE_SECRET_KEY",
+		"storage.usePathStyle":           "STORAGE_USE_PATH_STYLE",
+		"storage.presignPutTTL":          "STORAGE_PRESIGN_PUT_TTL",
+		"storage.presignGetTTL":          "STORAGE_PRESIGN_GET_TTL",
+		"storage.pendingTTL":             "STORAGE_PENDING_TTL",
+		"storage.maxFileSizeBytes":       "STORAGE_MAX_FILE_SIZE_BYTES",
 		"auth.jwtSecret":                 "JWT_SECRET",
 		"auth.accessTokenTTL":            "AUTH_ACCESS_TOKEN_TTL",
 		"auth.refreshTokenTTL":           "AUTH_REFRESH_TOKEN_TTL",
@@ -233,6 +263,14 @@ func LoadFromDir(dir string) (Config, error) {
 			return Config{}, fmt.Errorf("parse AUTH_TRUSTED_TENANT_DOMAINS_JSON: %w", err)
 		}
 		cfg.Auth.TrustedTenantDomains = domains
+	}
+
+	if rawMIMEs, ok := os.LookupEnv("STORAGE_ALLOWED_MIMES_JSON"); ok && strings.TrimSpace(rawMIMEs) != "" {
+		var mimes []string
+		if err := json.Unmarshal([]byte(rawMIMEs), &mimes); err != nil {
+			return Config{}, fmt.Errorf("parse STORAGE_ALLOWED_MIMES_JSON: %w", err)
+		}
+		cfg.Storage.AllowedMIMEs = mimes
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -307,6 +345,14 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("nats.outboxPollInterval", 500*time.Millisecond)
 	v.SetDefault("nats.outboxLeaseTTL", 30*time.Second)
 
+	v.SetDefault("storage.provider", "s3")
+	v.SetDefault("storage.region", "us-east-1")
+	v.SetDefault("storage.usePathStyle", true)
+	v.SetDefault("storage.presignPutTTL", 15*time.Minute)
+	v.SetDefault("storage.presignGetTTL", 10*time.Minute)
+	v.SetDefault("storage.pendingTTL", time.Hour)
+	v.SetDefault("storage.maxFileSizeBytes", int64(50<<20))
+
 	v.SetDefault("auth.accessTokenTTL", 15*time.Minute)
 	v.SetDefault("auth.refreshTokenTTL", 168*time.Hour)
 	v.SetDefault("auth.impersonationTTL", 30*time.Minute)
@@ -354,6 +400,10 @@ func (c Config) Validate() error {
 		return errors.New("nats durations must be positive")
 	case c.NATS.MaxDeliver <= 0 || c.NATS.OutboxBatchSize <= 0:
 		return errors.New("nats.maxDeliver and nats.outboxBatchSize must be positive")
+	case c.Storage.PresignPutTTL <= 0 || c.Storage.PresignGetTTL <= 0 || c.Storage.PendingTTL <= 0:
+		return errors.New("storage presign and pending TTLs must be positive")
+	case c.Storage.MaxFileSizeBytes <= 0:
+		return errors.New("storage.maxFileSizeBytes must be positive")
 	case c.Auth.AccessTokenTTL <= 0 || c.Auth.RefreshTokenTTL <= 0 || c.Auth.ImpersonationTTL <= 0:
 		return errors.New("auth token TTLs must be positive")
 	case c.Auth.MaxDevices < 0:

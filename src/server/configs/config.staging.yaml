@@ -38,6 +38,20 @@ nats:
   outboxBatchSize: 100
   outboxPollInterval: 500ms
   outboxLeaseTTL: 30s
+storage:
+  provider: s3
+  endpoint: ""
+  publicEndpoint: ""
+  region: us-east-1
+  bucket: ""
+  accessKey: ""
+  secretKey: ""
+  usePathStyle: false
+  presignPutTTL: 15m
+  presignGetTTL: 10m
+  pendingTTL: 1h
+  maxFileSizeBytes: 52428800
+  allowedMimes: []
 auth:
   jwtSecret: ""
   accessTokenTTL: 15m

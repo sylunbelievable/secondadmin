@@ -40,6 +40,20 @@ nats:
   outboxBatchSize: 50
   outboxPollInterval: 500ms
   outboxLeaseTTL: 30s
+storage:
+  provider: s3
+  endpoint: http://127.0.0.1:9000
+  publicEndpoint: ""
+  region: us-east-1
+  bucket: secondadmin
+  accessKey: minioadmin
+  secretKey: minioadmin
+  usePathStyle: true
+  presignPutTTL: 15m
+  presignGetTTL: 10m
+  pendingTTL: 1h
+  maxFileSizeBytes: 52428800
+  allowedMimes: []
 auth:
   jwtSecret: dev-only-secret-change-in-production-32bytes
   accessTokenTTL: 15m
