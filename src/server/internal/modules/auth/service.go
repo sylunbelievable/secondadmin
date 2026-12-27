@@ -1,0 +1,291 @@
+package auth
+
+import (
+	"context"
+	"crypto/cipher"
+	"errors"
+	"net"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
+	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
+)
+
+// Service 统一管理租户与平台认证，两个身份域使用独立会话空间。
+type Service struct {
+	cfg config.Auth
+	db  *db.DB
+	rdb redis.UniversalClient
+	ids *idgen.Generator
+	box cipher.AEAD
+}
+
+// NewService 复制可信域名映射，避免请求期间修改配置。
+func NewService(cfg config.Auth, d *db.DB, r redis.UniversalClient, ids *idgen.Generator) *Service {
+	domains := make(map[string]string)
+	for host, code := range cfg.TrustedTenantDomains {
+		domains[normalize(host)] = normalize(code)
+	}
+	cfg.TrustedTenantDomains = domains
+	return &Service{cfg, d, r, ids, refreshBox(cfg.JWTSecret)}
+}
+
+func normalize(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
+
+type tenantSummary struct {
+	ID        uint64     `json:"id,string"`
+	Code      string     `json:"code"`
+	Name      string     `json:"name"`
+	Status    int        `json:"status"`
+	ExpiresAt *time.Time `json:"expiresAt"`
+}
+type account struct {
+	ID                                  uint64
+	Username, DisplayName, PasswordHash string
+	PasswordChangedAt                   time.Time
+	Status                              int
+}
+type identity struct {
+	Principal   Principal      `json:"principal"`
+	DisplayName string         `json:"displayName"`
+	Tenant      *tenantSummary `json:"tenant,omitempty"`
+}
+type loginInput struct {
+	TenantCode string `json:"tenantCode"`
+	Username   string `json:"username" required:"true"`
+	Password   string `json:"password" required:"true"`
+	DeviceID   string `json:"deviceId"`
+}
+
+func (s *Service) resolve(ctx context.Context, host, code string) (uint64, error) {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	mapped := s.cfg.TrustedTenantDomains[normalize(host)]
+	code = normalize(code)
+	if code == "" {
+		code = mapped
+	}
+	if code == "" || mapped != "" && code != mapped {
+		return 0, apperr.BadRequest("", "invalid tenant")
+	}
+	var t tenantSummary
+	err := s.db.WithPrimary(db.WithSystemBypass(ctx, "auth_login")).Table("sys_tenants").Where("code = ?", code).Take(&t).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, apperr.BadRequest("", "invalid tenant")
+	}
+	return t.ID, err
+}
+
+// 主库事务设置租户 RLS，系统旁路只用于平台或登录入口。
+func (s *Service) transaction(ctx context.Context, tid uint64, fn func(*gorm.DB) error) error {
+	if tid == 0 {
+		ctx = db.WithSystemBypass(ctx, "platform_auth")
+	} else {
+		ctx = db.WithTenant(ctx, tid)
+	}
+	return s.db.WithTx(ctx, fn)
+}
+
+// 以租户和用户双重条件读取，行共享锁将签发与停用、密码修改串行化。
+func lookup(tx *gorm.DB, tid, uid uint64, name string) (account, *tenantSummary, error) {
+	var a account
+	var t *tenantSummary
+	q := tx.Clauses(clause.Locking{Strength: "SHARE"})
+	if tid != 0 {
+		t = &tenantSummary{}
+		if err := q.Table("sys_tenants").Where("id = ?", tid).Take(t).Error; err != nil {
+			return a, nil, authError(err)
+		}
+		q = tx.Clauses(clause.Locking{Strength: "SHARE"}).Table("sys_users").Where("tenant_id = ?", tid)
+	} else {
+		q = q.Table("sys_platform_admins")
+	}
+	if uid != 0 {
+		q = q.Where("id = ?", uid)
+	} else {
+		q = q.Where("username = ?", name)
+	}
+	if err := q.Take(&a).Error; err != nil {
+		return a, t, authError(err)
+	}
+	if a.Status != 1 || t != nil && (t.Status != 1 || t.ExpiresAt != nil && !t.ExpiresAt.After(time.Now())) {
+		return a, t, apperr.Unauthorized("")
+	}
+	return a, t, nil
+}
+
+func authError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperr.Unauthorized("")
+	}
+	return err
+}
+
+func matches(a account, pw string) bool {
+	return len(pw) > 0 && len(pw) <= 72 && bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
+}
+
+func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Tokens, error) {
+	r := exchangeFrom(ctx).request
+	var tid uint64
+	if !platform {
+		var err error
+		tid, err = s.resolve(ctx, r.Host, in.TenantCode)
+		if err != nil {
+			return Tokens{}, err
+		}
+		ctx = db.WithSystemBypass(ctx, "auth_login")
+	}
+	var out Tokens
+	var denied bool
+	name := strings.TrimSpace(in.Username)
+	err := s.transaction(ctx, tid, func(tx *gorm.DB) error {
+		a, _, err := lookup(tx, tid, 0, name)
+		if err != nil && apperr.From(err).HTTPStatus != 401 {
+			return err
+		}
+		denied = err != nil || !matches(a, in.Password)
+		if !platform {
+			// 登录失败也提交日志，避免错误返回导致事务回滚。
+			status := 1
+			if denied {
+				status = 2
+			}
+			if err := tx.Exec(`INSERT INTO sys_login_logs(id,tenant_id,user_id,username,status,client_ip,user_agent,request_id)
+VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, status, middleware.ClientIPFromContext(ctx), r.UserAgent(), logger.RequestIDFromContext(ctx)).Error; err != nil {
+				return err
+			}
+		}
+		if denied {
+			return nil
+		}
+		p := Principal{TenantID: tid, UserID: a.ID, Username: a.Username, SessionID: newSID(), IsPlatformAdmin: platform}
+		out, err = s.issue(p, a.PasswordChangedAt.UnixNano())
+		if err != nil {
+			return err
+		}
+		return s.create(ctx, p, a.PasswordChangedAt.UnixNano(), in.DeviceID, out.RefreshToken)
+	})
+	if err != nil {
+		return Tokens{}, err
+	}
+	if denied {
+		return Tokens{}, apperr.Unauthorized("")
+	}
+	s.cookies(ctx, out)
+	return out, nil
+}
+
+// 每次访问和刷新均复核主库状态与密码版本，防止 Redis 撤销失败后继续使用旧身份。
+func (s *Service) current(ctx context.Context, p Principal, ver int64) (identity, error) {
+	me := identity{Principal: p}
+	err := s.transaction(ctx, p.TenantID, func(tx *gorm.DB) error {
+		a, t, err := lookup(tx, p.TenantID, p.UserID, "")
+		if err != nil {
+			return err
+		}
+		if a.PasswordChangedAt.UnixNano() != ver {
+			return apperr.Unauthorized("")
+		}
+		me.DisplayName = a.DisplayName
+		me.Tenant = t
+		return nil
+	})
+	if err != nil && apperr.From(err).HTTPStatus == 401 {
+		_ = s.RevokeSession(ctx, p)
+	}
+	return me, err
+}
+
+type passwordInput struct {
+	Old string `json:"oldPassword" required:"true"`
+	New string `json:"newPassword" required:"true"`
+}
+
+func (s *Service) changePassword(ctx context.Context, in passwordInput) error {
+	p, ok := PrincipalFromContext(ctx)
+	if !ok || p.IsImpersonation || p.IsPlatformAdmin {
+		return apperr.Forbidden("")
+	}
+	if utf8.RuneCountInString(in.New) < 8 || len(in.New) > 72 {
+		return apperr.BadRequest("", "invalid password length")
+	}
+	err := s.transaction(ctx, p.TenantID, func(tx *gorm.DB) error {
+		var a account
+		if err := tx.Table("sys_users").Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND id=? AND status=1", p.TenantID, p.UserID).Take(&a).Error; err != nil {
+			return authError(err)
+		}
+		if !matches(a, in.Old) {
+			return apperr.Unauthorized("")
+		}
+		hash, err := bcrypt.GenerateFromPassword([]byte(in.New), bcrypt.DefaultCost)
+		if err != nil {
+			return err
+		}
+		return tx.Exec("UPDATE sys_users SET password_hash=?,password_changed_at=now(),updated_at=now() WHERE tenant_id=? AND id=?", string(hash), p.TenantID, p.UserID).Error
+	})
+	if err != nil {
+		return err
+	}
+	s.cookies(ctx, Tokens{})
+	return s.RevokeUserSessions(ctx, p.TenantID, p.UserID)
+}
+
+type impersonationInput struct {
+	Password string `json:"password" required:"true"`
+	TenantID uint64 `json:"targetTenantId,string" required:"true"`
+	UserID   uint64 `json:"targetUserId,string" required:"true"`
+	Reason   string `json:"reason" required:"true"`
+}
+
+func (s *Service) impersonate(ctx context.Context, in impersonationInput) (Tokens, error) {
+	admin, ok := PrincipalFromContext(ctx)
+	if !ok || !admin.IsPlatformAdmin {
+		return Tokens{}, apperr.Forbidden("")
+	}
+	reason := strings.TrimSpace(in.Reason)
+	if in.TenantID == 0 || in.UserID == 0 || utf8.RuneCountInString(reason) < 4 {
+		return Tokens{}, apperr.BadRequest("", "invalid target or reason")
+	}
+	var out Tokens
+	err := s.transaction(ctx, in.TenantID, func(tx *gorm.DB) error {
+		a, _, err := lookup(tx, 0, admin.UserID, "")
+		if err != nil {
+			return err
+		}
+		if !matches(a, in.Password) {
+			return apperr.Forbidden("")
+		}
+		u, _, err := lookup(tx, in.TenantID, in.UserID, "")
+		if err != nil {
+			return err
+		}
+		// 审计保留真实操作人与目标用户，事务提交成功前不向调用方返回凭证。
+		if err := tx.Exec(`INSERT INTO sys_platform_audit_logs(id,actor_id,action,target_tenant_id,subject_user_id,reason,client_ip,request_id)
+VALUES(?,?,'impersonate',?,?,?,?,?)`, s.ids.Next(), a.ID, in.TenantID, u.ID, reason, middleware.ClientIPFromContext(ctx), logger.RequestIDFromContext(ctx)).Error; err != nil {
+			return err
+		}
+		p := Principal{UserID: u.ID, TenantID: in.TenantID, SessionID: newSID(), Username: u.Username, IsImpersonation: true, ActorPlatformAdminID: a.ID, ImpersonationReason: reason}
+		out, err = s.issue(p, u.PasswordChangedAt.UnixNano())
+		if err != nil {
+			return err
+		}
+		return s.create(ctx, p, u.PasswordChangedAt.UnixNano(), "", "")
+	})
+	if err != nil {
+		return Tokens{}, err
+	}
+	return out, nil
+}
