@@ -19,10 +19,41 @@ type OpenAPIInfo struct {
 type object map[string]any
 type schemas map[string]object
 
+// schemaName 将 Go 反射类型名（含泛型参数路径）规范化为符合 OpenAPI 3.1 规范的组件键名。
+func schemaName(t reflect.Type) string {
+	raw := t.Name()
+	if raw == "" {
+		return ""
+	}
+	if !strings.ContainsAny(raw, "[]/*, ") {
+		return raw
+	}
+	cleaned := strings.ReplaceAll(raw, "github.com/sylunbelievable/secondadmin/server/internal/modules/", "")
+	cleaned = strings.ReplaceAll(cleaned, "github.com/sylunbelievable/secondadmin/server/internal/", "")
+	var b strings.Builder
+	prevUnderscore := false
+	for _, r := range cleaned {
+		valid := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-'
+		if valid {
+			b.WriteRune(r)
+			prevUnderscore = false
+			continue
+		}
+		if !prevUnderscore {
+			b.WriteByte('_')
+			prevUnderscore = true
+		}
+	}
+	return strings.Trim(b.String(), "_")
+}
+
 func ref(name string) object { return object{"$ref": "#/components/schemas/" + name} }
 func (s schemas) schema(t reflect.Type, quoted bool) object {
 	if t == reflect.TypeFor[time.Time]() {
 		return object{"type": "string", "format": "date-time"}
+	}
+	if t == reflect.TypeFor[json.RawMessage]() {
+		return object{}
 	}
 	if t.Kind() == reflect.Pointer {
 		return object{"anyOf": []object{s.schema(t.Elem(), quoted), {"type": "null"}}}
@@ -32,7 +63,7 @@ func (s schemas) schema(t reflect.Type, quoted bool) object {
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		name := t.Name()
+		name := schemaName(t)
 		if name == "" {
 			return s.structure(t, false)
 		}

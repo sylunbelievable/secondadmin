@@ -112,10 +112,7 @@
           "lastError": {
             "type": "string"
           },
-          "payload": {
-            "contentEncoding": "base64",
-            "type": "string"
-          },
+          "payload": {},
           "replayOf": {
             "anyOf": [
               {
@@ -156,7 +153,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.loginLog]": {
+      "Page_audit_loginLog": {
         "properties": {
           "items": {
             "items": {
@@ -182,7 +179,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.operationLog]": {
+      "Page_audit_operationLog": {
         "properties": {
           "items": {
             "items": {
@@ -208,7 +205,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.platformLog]": {
+      "Page_audit_platformLog": {
         "properties": {
           "items": {
             "items": {
@@ -234,7 +231,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/file.FileItem]": {
+      "Page_file_FileItem": {
         "properties": {
           "items": {
             "items": {
@@ -260,7 +257,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/job.JobItem]": {
+      "Page_job_JobItem": {
         "properties": {
           "items": {
             "items": {
@@ -286,7 +283,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/role.roleRecord]": {
+      "Page_role_roleRecord": {
         "properties": {
           "items": {
             "items": {
@@ -312,7 +309,7 @@
         ],
         "type": "object"
       },
-      "Page[github.com/sylunbelievable/secondadmin/server/internal/modules/user.userRecord]": {
+      "Page_user_userRecord": {
         "properties": {
           "items": {
             "items": {
@@ -1313,7 +1310,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.loginLog]"
+                      "$ref": "#/components/schemas/Page_audit_loginLog"
                     },
                     "requestId": {
                       "type": "string"
@@ -1507,7 +1504,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.operationLog]"
+                      "$ref": "#/components/schemas/Page_audit_operationLog"
                     },
                     "requestId": {
                       "type": "string"
@@ -3889,7 +3886,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/file.FileItem]"
+                      "$ref": "#/components/schemas/Page_file_FileItem"
                     },
                     "requestId": {
                       "type": "string"
@@ -4658,7 +4655,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/job.JobItem]"
+                      "$ref": "#/components/schemas/Page_job_JobItem"
                     },
                     "requestId": {
                       "type": "string"
@@ -6126,7 +6123,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/audit.platformLog]"
+                      "$ref": "#/components/schemas/Page_audit_platformLog"
                     },
                     "requestId": {
                       "type": "string"
@@ -8356,7 +8353,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/role.roleRecord]"
+                      "$ref": "#/components/schemas/Page_role_roleRecord"
                     },
                     "requestId": {
                       "type": "string"
@@ -10065,7 +10062,7 @@
                       "type": "string"
                     },
                     "data": {
-                      "$ref": "#/components/schemas/Page[github.com/sylunbelievable/secondadmin/server/internal/modules/user.userRecord]"
+                      "$ref": "#/components/schemas/Page_user_userRecord"
                     },
                     "requestId": {
                       "type": "string"

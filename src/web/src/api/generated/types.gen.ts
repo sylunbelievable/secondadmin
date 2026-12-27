@@ -39,7 +39,7 @@ export type JobItem = {
     idemKey: string;
     kind: string;
     lastError: string;
-    payload: string;
+    payload: unknown;
     replayOf: string | null;
     status: string;
     streamSeq: number;

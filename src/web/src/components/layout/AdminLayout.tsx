@@ -47,10 +47,14 @@ const platformPages = [
   { key: "/platform/tenants", label: "租户管理" },
   { key: "/platform/menus", label: "菜单管理" },
   { key: "/platform/apis", label: "接口管理" },
+  { key: "/platform/audit", label: "平台审计" },
 ];
 function navigation(platform: boolean, tree: (MenuRecord | null)[] = []) {
   const codes = new Set<string>();
-  const titles = new Map([["/", "工作台"]]);
+  const titles = new Map([
+    ["/", "工作台"],
+    ["/profile", "个人中心"],
+  ]);
   function build(
     nodes: (MenuRecord | null)[],
   ): NonNullable<MenuProps["items"]> {
@@ -163,7 +167,7 @@ export function AdminLayout({
     [platform, menus.data],
   );
   const title = titles.get(path) ?? "当前页面";
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const setTheme = useThemeStore((s) => s.setMode);
   const dark = useThemeStore((s) => s.resolvedTheme() === "dark");
   const logout = useMutation({
@@ -251,15 +255,7 @@ export function AdminLayout({
                 onClick: ({ key }) =>
                   key === "logout"
                     ? logout.mutate()
-                    : void modal.info({
-                        title: "个人中心",
-                        content: (
-                          <Flex vertical>
-                            <span>显示名称：{identity.displayName}</span>
-                            <span>用户名：{identity.principal.username}</span>
-                          </Flex>
-                        ),
-                      }),
+                    : void navigate({ href: "/profile" }),
               }}
             >
               <Button
