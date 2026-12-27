@@ -117,11 +117,16 @@ func checkOnConflict(s *gorm.Statement) error {
 	if !ok {
 		return ErrTenantMismatch
 	}
-	if !oc.UpdateAll && len(oc.DoUpdates) == 0 {
+	if oc.DoNothing {
 		return nil
 	}
-	// Reject UpdateAll outright since it can overwrite tenant_id.
-	if oc.UpdateAll {
+	// Reject UpdateAll (can overwrite tenant_id) and named OnConstraint (takes precedence over Columns
+	// in GORM and cannot be statically verified as tenant-scoped).
+	if oc.UpdateAll || strings.TrimSpace(oc.OnConstraint) != "" {
+		return ErrTenantMismatch
+	}
+	// Reject empty DoUpdates when DoNothing is false because GORM still emits DO UPDATE.
+	if len(oc.DoUpdates) == 0 {
 		return ErrTenantMismatch
 	}
 	// Require tenant_id in conflict target columns so upserts cannot cross-tenant overwrite.

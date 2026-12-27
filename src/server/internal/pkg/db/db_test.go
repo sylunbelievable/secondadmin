@@ -184,6 +184,21 @@ func TestTenant(t *testing.T) {
 	}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
 		t.Fatal("tenant_id mutation in DoUpdates accepted")
 	}
+	if !errors.Is(db.Clauses(clause.OnConflict{
+		OnConstraint: "global_unique_constraint",
+		Columns:      []clause.Column{{Name: "tenant_id"}, {Name: "id"}},
+		DoUpdates:    clause.AssignmentColumns([]string{"name"}),
+	}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
+		t.Fatal("named OnConstraint update accepted")
+	}
+	if !errors.Is(db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "id"}},
+	}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
+		t.Fatal("empty DoUpdates without DoNothing accepted")
+	}
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&tenantRow{ID: 1, Name: "x"}).Error; err != nil {
+		t.Fatalf("explicit DoNothing rejected: %v", err)
+	}
 	if err := db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"name"}),
