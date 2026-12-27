@@ -111,10 +111,19 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: OpenAPI SDK check
+        run: bun run api:check
+
+      - name: Lint (Biome)
+        run: bun run lint
+
       - name: Typecheck
         run: bun run typecheck
 
-      # Phase 3 will rebuild src/web (Vite 8 + React 19 + Ant Design 6) and enable:
-      # - bun run lint  (Biome)
-      # - bun run test
-      # - bun run build
+      - name: Unit tests (Vitest)
+        run: bun run test
+
+      - name: Build SPA & verify zero devtools in dist
+        run: |
+          bun run build
+          ! grep -rnE 'tanstack-query-devtools|tanstack-router-devtools|TanStackRouterDevtools|ReactQueryDevtools' dist/

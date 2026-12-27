@@ -53,8 +53,14 @@ test-server-integration:
 web-dev:
 	cd src/web && bun run dev
 
+web-lint:
+	cd src/web && bun run lint
+
+web-test:
+	cd src/web && bun run test
+
 web-build:
-	cd src/web && bun run typecheck && bun run build
+	cd src/web && bun run api:check && bun run lint && bun run typecheck && bun run test && bun run build
 
 test: test-server web-build
 
