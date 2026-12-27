@@ -13,6 +13,11 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as R403RouteImport } from './routes/403'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppSystemJobsRouteImport } from './routes/_app/system/jobs'
+import { Route as AppSystemFilesRouteImport } from './routes/_app/system/files'
+import { Route as AppSystemDictionariesRouteImport } from './routes/_app/system/dictionaries'
+import { Route as AppSystemAuditRouteImport } from './routes/_app/system/audit'
+import { Route as AppPlatformAuditRouteImport } from './routes/_app/platform/audit'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -33,16 +38,51 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSystemJobsRoute = AppSystemJobsRouteImport.update({
+  id: '/system/jobs',
+  path: '/system/jobs',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemFilesRoute = AppSystemFilesRouteImport.update({
+  id: '/system/files',
+  path: '/system/files',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemDictionariesRoute = AppSystemDictionariesRouteImport.update({
+  id: '/system/dictionaries',
+  path: '/system/dictionaries',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemAuditRoute = AppSystemAuditRouteImport.update({
+  id: '/system/audit',
+  path: '/system/audit',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformAuditRoute = AppPlatformAuditRouteImport.update({
+  id: '/platform/audit',
+  path: '/platform/audit',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/403': typeof R403Route
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
+  '/platform/audit': typeof AppPlatformAuditRoute
+  '/system/audit': typeof AppSystemAuditRoute
+  '/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/system/files': typeof AppSystemFilesRoute
+  '/system/jobs': typeof AppSystemJobsRoute
 }
 export interface FileRoutesByTo {
   '/403': typeof R403Route
   '/login': typeof LoginRoute
   '/': typeof AppIndexRoute
+  '/platform/audit': typeof AppPlatformAuditRoute
+  '/system/audit': typeof AppSystemAuditRoute
+  '/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/system/files': typeof AppSystemFilesRoute
+  '/system/jobs': typeof AppSystemJobsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -50,13 +90,44 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/platform/audit': typeof AppPlatformAuditRoute
+  '/_app/system/audit': typeof AppSystemAuditRoute
+  '/_app/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/_app/system/files': typeof AppSystemFilesRoute
+  '/_app/system/jobs': typeof AppSystemJobsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/403' | '/' | '/login'
+  fullPaths:
+    | '/403'
+    | '/'
+    | '/login'
+    | '/platform/audit'
+    | '/system/audit'
+    | '/system/dictionaries'
+    | '/system/files'
+    | '/system/jobs'
   fileRoutesByTo: FileRoutesByTo
-  to: '/403' | '/login' | '/'
-  id: '__root__' | '/403' | '/_app' | '/login' | '/_app/'
+  to:
+    | '/403'
+    | '/login'
+    | '/'
+    | '/platform/audit'
+    | '/system/audit'
+    | '/system/dictionaries'
+    | '/system/files'
+    | '/system/jobs'
+  id:
+    | '__root__'
+    | '/403'
+    | '/_app'
+    | '/login'
+    | '/_app/'
+    | '/_app/platform/audit'
+    | '/_app/system/audit'
+    | '/_app/system/dictionaries'
+    | '/_app/system/files'
+    | '/_app/system/jobs'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,15 +166,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/system/jobs': {
+      id: '/_app/system/jobs'
+      path: '/system/jobs'
+      fullPath: '/system/jobs'
+      preLoaderRoute: typeof AppSystemJobsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/files': {
+      id: '/_app/system/files'
+      path: '/system/files'
+      fullPath: '/system/files'
+      preLoaderRoute: typeof AppSystemFilesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/dictionaries': {
+      id: '/_app/system/dictionaries'
+      path: '/system/dictionaries'
+      fullPath: '/system/dictionaries'
+      preLoaderRoute: typeof AppSystemDictionariesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/audit': {
+      id: '/_app/system/audit'
+      path: '/system/audit'
+      fullPath: '/system/audit'
+      preLoaderRoute: typeof AppSystemAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/audit': {
+      id: '/_app/platform/audit'
+      path: '/platform/audit'
+      fullPath: '/platform/audit'
+      preLoaderRoute: typeof AppPlatformAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
+  AppPlatformAuditRoute: typeof AppPlatformAuditRoute
+  AppSystemAuditRoute: typeof AppSystemAuditRoute
+  AppSystemDictionariesRoute: typeof AppSystemDictionariesRoute
+  AppSystemFilesRoute: typeof AppSystemFilesRoute
+  AppSystemJobsRoute: typeof AppSystemJobsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
+  AppPlatformAuditRoute: AppPlatformAuditRoute,
+  AppSystemAuditRoute: AppSystemAuditRoute,
+  AppSystemDictionariesRoute: AppSystemDictionariesRoute,
+  AppSystemFilesRoute: AppSystemFilesRoute,
+  AppSystemJobsRoute: AppSystemJobsRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
