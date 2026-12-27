@@ -60,6 +60,7 @@ func WithTenantTables(tables map[string]struct{}) Option {
 
 type DB struct {
 	options
+	enableRLS     bool
 	primary, read *gorm.DB
 	pools         []*sql.DB // writer first, then replicas in plan order
 	policy        *HealthAwarePolicy
@@ -77,6 +78,7 @@ func OpenDatabase(ctx context.Context, cfg config.Database, opts ...Option) (*DB
 		return nil, err
 	}
 	d := &DB{options: options{log: zap.NewNop(), vector: true, timeout: 5 * time.Second}}
+	d.enableRLS = cfg.EnableRLS
 	for _, opt := range opts {
 		opt(&d.options)
 	}
@@ -158,8 +160,15 @@ func (d *DB) ReplicaCount() int                        { return len(d.pools) - 1
 func (d *DB) PrimarySQLDB() *sql.DB                    { return d.pools[0] }
 func (d *DB) WithPrimary(ctx context.Context) *gorm.DB { return d.primary.WithContext(ctx) }
 func (d *DB) Read(ctx context.Context) *gorm.DB        { return d.read.WithContext(ctx) }
+
+// WithTx 在主库事务中执行回调，按配置绑定当前租户。
 func (d *DB) WithTx(ctx context.Context, fn func(*gorm.DB) error) error {
-	return d.WithPrimary(ctx).Transaction(fn)
+	return d.transaction(ctx, d.WithPrimary(ctx), fn, nil)
+}
+
+// WithReadTx 在开启只读事务前选定读库，确保租户设置和查询使用同一连接。
+func (d *DB) WithReadTx(ctx context.Context, fn func(*gorm.DB) error) error {
+	return d.transaction(ctx, d.Read(ctx).Clauses(dbresolver.Read), fn, &sql.TxOptions{ReadOnly: true})
 }
 
 func (d *DB) PingPrimary(ctx context.Context) error {
