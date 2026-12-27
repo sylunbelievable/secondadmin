@@ -214,7 +214,7 @@ func run() error {
 		return err
 	}
 
-	// /readyz 仅强检主库 PG 与 Redis，从库故障或 NATS 短暂抖动不拖垮 API 就绪探针
+	// /readyz 检查节点租约、主库与 Redis，从库故障或 NATS 短暂抖动不拖垮 API 就绪探针
 	redisReady := func(ctx context.Context) error {
 		c, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -222,7 +222,7 @@ func run() error {
 	}
 	var ready atomic.Bool
 	c := cfg.HTTP
-	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{database.PingPrimary, redisReady})
+	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{func(context.Context) error { return ids.Healthy() }, database.PingPrimary, redisReady})
 	if err != nil {
 		syncCancel()
 		authorizer.Wait()

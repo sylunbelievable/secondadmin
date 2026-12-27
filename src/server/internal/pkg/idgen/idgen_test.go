@@ -100,6 +100,7 @@ func TestRedisLease(t *testing.T) {
 	case <-time.After(2 * ttl):
 		t.Fatal("失去所有权后仍在续租")
 	}
+	assertLost(t, first)
 	if left, err := rdb.PTTL(ctx, key).Result(); err != nil || left <= ttl {
 		t.Fatal("错误修改其他节点租期", left, err)
 	}
@@ -109,10 +110,30 @@ func TestRedisLease(t *testing.T) {
 	if val, err := rdb.Get(ctx, key).Result(); err != nil || val != "successor" {
 		t.Fatal("错误删除其他节点租约", err)
 	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal("丢失租约后仍可发号")
-		}
-	}()
-	first.Next()
+	assertLost(t, first)
+}
+
+func assertLost(t *testing.T, g *Generator) {
+	t.Helper()
+	if err := g.Healthy(); err != ErrLeaseLost {
+		t.Fatal(err)
+	}
+	if id, err := g.NextID(); id != 0 || err != ErrLeaseLost {
+		t.Fatal(id, err)
+	}
+	if g.Next() != 0 {
+		t.Fatal("失效后仍可取号")
+	}
+}
+
+func TestLeaseExpiry(t *testing.T) {
+	g, err := NewStatic(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := g.NextID(); id == 0 || err != nil || g.Healthy() != nil {
+		t.Fatal(id, err)
+	}
+	g.lease = &lease{until: time.Now().Add(-time.Second)}
+	assertLost(t, g)
 }

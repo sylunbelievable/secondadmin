@@ -131,18 +131,48 @@ func (l *lease) renew(ctx context.Context, log *zap.Logger) {
 	}
 }
 
-// Next 返回正整数编号。租约过期或释放时触发恐慌，避免重复发号。
-func (g *Generator) Next() uint64 {
+// ErrLeaseLost 表示节点租约已过期、被接管或已释放。
+var ErrLeaseLost = errors.New("雪花节点租约已失效")
+
+// 调用方须持有租约锁。
+func (l *lease) check() error {
+	if l.closed || !time.Now().Before(l.until) {
+		return ErrLeaseLost
+	}
+	return nil
+}
+
+// Healthy 检查本地租约有效期，静态节点始终可用。
+func (g *Generator) Healthy() error {
 	if l := g.lease; l != nil {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		id := g.node.Generate()
-		if l.closed || !time.Now().Before(l.until) {
-			panic("雪花节点租约已失效")
-		}
-		return uint64(id)
+		return l.check()
 	}
-	return uint64(g.node.Generate())
+	return nil
+}
+
+// NextID 在取号后再次检查有效期，避免等待序列期间租约过期。
+func (g *Generator) NextID() (uint64, error) {
+	if l := g.lease; l != nil {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if err := l.check(); err != nil {
+			return 0, err
+		}
+		id := g.node.Generate()
+		if err := l.check(); err != nil {
+			return 0, err
+		}
+		return uint64(id), nil
+	}
+	return uint64(g.node.Generate()), nil
+}
+
+// Next 兼容旧调用，租约失效时返回零。租约节点应使用 NextID。
+func (g *Generator) Next() uint64 {
+	id, _ := g.NextID()
+	return id
 }
 
 // Close 等待续租协程退出后释放当前令牌持有的节点，静态节点无需释放。
