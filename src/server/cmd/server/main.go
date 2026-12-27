@@ -27,6 +27,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
@@ -194,7 +195,21 @@ func run() error {
 		return fmt.Errorf("start authz sync: %w", err)
 	}
 
-	// 6. 装配业务服务、异步操作审计队列与全部路由
+	// 6. 初始化 S3 兼容对象存储（可选：未配置桶时降级，文件直传接口将返回 503）
+	var storeProvider storage.Provider
+	if strings.TrimSpace(cfg.Storage.Bucket) != "" {
+		sp, spErr := storage.NewS3Provider(cfg.Storage)
+		if spErr != nil {
+			syncCancel()
+			authorizer.Wait()
+			return fmt.Errorf("init storage provider: %w", spErr)
+		}
+		storeProvider = sp
+	} else {
+		log.Warn("未配置 storage.bucket，文件直传模块将以不可用状态运行")
+	}
+
+	// 7. 装配业务服务、异步操作审计队列与全部路由
 	auditSink := audit.NewOperationLogSink(database, ids, 1024)
 	authSvc := auth.NewService(cfg.Auth, database, rdb, ids)
 	tenantSvc := tenant.NewService(database, ids, authSvc)
@@ -206,6 +221,7 @@ func run() error {
 		Tenant:     tenantSvc,
 		Authorizer: authorizer,
 		AuditSink:  auditSink,
+		Storage:    storeProvider,
 	})
 	if err != nil {
 		syncCancel()

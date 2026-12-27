@@ -105,6 +105,14 @@ var baselineAPIs = []seedAPI{
 	{"dictionaries.items.delete", "dictionary", "DELETE", "/api/v1/dictionaries/:id/items/:itemId", "删除字典项"},
 	{"audit.login_logs", "audit", "GET", "/api/v1/audit/login-logs", "查询登录日志"},
 	{"audit.operation_logs", "audit", "GET", "/api/v1/audit/operation-logs", "查询操作审计日志"},
+	{"files.list", "file", "GET", "/api/v1/files", "查询租户文件列表"},
+	{"files.init_upload", "file", "POST", "/api/v1/files/init-upload", "初始化预签名直传"},
+	{"files.complete_upload", "file", "POST", "/api/v1/files/:id/complete-upload", "确认直传并转正式对象"},
+	{"files.download_url", "file", "GET", "/api/v1/files/:id/download-url", "签发文件临时下载链接"},
+	{"files.delete", "file", "DELETE", "/api/v1/files/:id", "软删除文件并触发异步回收"},
+	{"jobs.list", "job", "GET", "/api/v1/jobs", "查询异步任务列表"},
+	{"jobs.get", "job", "GET", "/api/v1/jobs/:id", "查询异步任务详情"},
+	{"jobs.replay", "job", "POST", "/api/v1/jobs/:id/replay", "授权重放失败或死信任务"},
 }
 
 var baselineMenus = []seedMenu{
@@ -113,7 +121,9 @@ var baselineMenus = []seedMenu{
 	{Code: "system.users", ParentCode: "system", Name: "用户管理", Path: "/system/users", Component: "users/index", Icon: "UserOutlined", Permission: "users:read", Type: 2, Sort: 11},
 	{Code: "system.roles", ParentCode: "system", Name: "角色权限", Path: "/system/roles", Component: "roles/index", Icon: "SafetyOutlined", Permission: "roles:read", Type: 2, Sort: 12},
 	{Code: "system.dictionaries", ParentCode: "system", Name: "数据字典", Path: "/system/dictionaries", Component: "dictionaries/index", Icon: "BookOutlined", Permission: "dictionaries:read", Type: 2, Sort: 13},
-	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 14},
+	{Code: "system.files", ParentCode: "system", Name: "文件管理", Path: "/system/files", Component: "files/index", Icon: "FolderOpenOutlined", Permission: "files:read", Type: 2, Sort: 14},
+	{Code: "system.jobs", ParentCode: "system", Name: "异步任务", Path: "/system/jobs", Component: "jobs/index", Icon: "ScheduleOutlined", Permission: "jobs:read", Type: 2, Sort: 15},
+	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 16},
 }
 
 // bootstrap 以幂等事务初始化平台超管、默认租户、租户管理员角色及默认菜单/API 绑定。

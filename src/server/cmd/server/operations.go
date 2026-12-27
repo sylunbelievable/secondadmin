@@ -10,6 +10,8 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/dictionary"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/file"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/menu"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
@@ -18,6 +20,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
@@ -51,6 +54,7 @@ type appDeps struct {
 	Tenant     *tenant.Service
 	Authorizer *authz.Authorizer
 	AuditSink  *audit.OperationLogSink
+	Storage    storage.Provider
 	ExportOnly bool
 }
 
@@ -137,6 +141,12 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		return nil, err
 	}
 	if err := audit.Register(reg, deps.DB); err != nil {
+		return nil, err
+	}
+	if err := file.Register(reg, deps.DB, deps.IDs, deps.Storage, c.Storage); err != nil {
+		return nil, err
+	}
+	if err := job.Register(reg, deps.DB); err != nil {
 		return nil, err
 	}
 	return reg, nil

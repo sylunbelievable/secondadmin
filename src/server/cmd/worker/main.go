@@ -7,15 +7,20 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/file"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 )
 
 func main() {
@@ -82,12 +87,34 @@ func run() (result error) {
 	primary := database.WithPrimary(ctx)
 	relay := queue.NewOutboxRelay(primary, client, cfg.NATS, log)
 	worker := queue.NewWorker(client, primary)
-	done := make(chan error, 3)
+
+	// 配置对象存储后注册文件异步 GC 消费者与过期 pending 定时清理协程。
+	var storeProvider storage.Provider
+	if strings.TrimSpace(cfg.Storage.Bucket) != "" {
+		sp, spErr := storage.NewS3Provider(cfg.Storage)
+		if spErr != nil {
+			return fmt.Errorf("init storage provider: %w", spErr)
+		}
+		storeProvider = sp
+		if err = file.RegisterGCHandler(worker, storeProvider, database); err != nil {
+			return fmt.Errorf("register file gc handler: %w", err)
+		}
+	}
+
+	remaining := 3
+	if storeProvider != nil {
+		remaining = 4
+	}
+	done := make(chan error, remaining)
 	ready.Store(true)
 	go func() { done <- srv.ListenAndServe() }()
 	go func() { done <- relay.Run(ctx) }()
 	go func() { done <- worker.Run(ctx) }()
-	remaining := 3
+	if storeProvider != nil {
+		go func() {
+			done <- sweepLoop(ctx, database, storeProvider, log)
+		}()
+	}
 	select {
 	case result = <-done:
 		remaining--
@@ -107,4 +134,24 @@ func run() (result error) {
 		}
 	}
 	return result
+}
+
+// sweepLoop 周期扫描超时的 pending 上传记录并释放预占配额，直到上下文取消后立即退出。
+func sweepLoop(ctx context.Context, database *db.DB, provider storage.Provider, log *zap.Logger) error {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			sweepCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			if n, err := file.SweepExpiredPending(sweepCtx, database, provider, 100); err != nil && ctx.Err() == nil {
+				log.Warn("清理过期未完成上传记录失败", zap.Error(err))
+			} else if n > 0 {
+				log.Info("已清理过期未完成上传记录", zap.Int("count", n))
+			}
+			cancel()
+		}
+	}
 }
