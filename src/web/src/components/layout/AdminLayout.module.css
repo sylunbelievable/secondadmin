@@ -1,0 +1,35 @@
+.shell {
+  min-height: 100dvh;
+}
+.brand {
+  height: 64px;
+  color: var(--ant-color-primary);
+  font-size: var(--ant-font-size-lg);
+  font-weight: 600;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ant-color-bg-container);
+  padding-inline: var(--ant-padding-md);
+}
+.content {
+  padding: var(--ant-padding-md);
+  min-width: 0;
+}
+.username {
+  max-width: 8em;
+}
+@media (max-width: 640px) {
+  .crumb {
+    display: none;
+  }
+  .username {
+    max-width: 4em;
+  }
+  .header,
+  .content {
+    padding-inline: var(--ant-padding-xs);
+  }
+}

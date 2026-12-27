@@ -1,0 +1,15 @@
+{
+  "files": {
+    "includes": [
+      "**",
+      "!!src/api/generated",
+      "!!src/routeTree.gen.ts",
+      "!!dist",
+      "!!public",
+      "!!node_modules",
+      "!!.tanstack"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space" },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } }
+}

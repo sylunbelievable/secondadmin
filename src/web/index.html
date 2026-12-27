@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="icon" href="/favicon.ico" />
+<title>SecondAdmin</title>
+<script>
+  // 首次绘制前解析持久化主题，避免深色模式闪白。
+  let mode
+  try { mode = JSON.parse(localStorage.getItem('secondadmin-theme'))?.state?.mode } catch {}
+  const dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+  const root = document.documentElement
+  root.style.colorScheme = root.dataset.theme = dark ? 'dark' : 'light'
+</script>
+</head>
+<body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
+</html>

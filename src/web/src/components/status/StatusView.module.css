@@ -1,0 +1,5 @@
+.view {
+  padding: var(--ant-padding-lg);
+  text-align: center;
+  white-space: normal;
+}

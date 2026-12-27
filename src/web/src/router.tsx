@@ -1,32 +1,26 @@
-import { createRouter as createTanStackRouter } from '@tanstack/react-router'
-import { routeTree } from './routeTree.gen'
-
-import { setupRouterSsrQueryIntegration } from '@tanstack/react-router-ssr-query'
-import { getContext } from './integrations/tanstack-query/root-provider'
-import { onAuthFailure } from './api'
-
-export function getRouter() {
-  const context = getContext()
-
-  const router = createTanStackRouter({
-    routeTree,
-    context,
-    scrollRestoration: true,
-    defaultPreload: 'intent',
-    defaultPreloadStaleTime: 0,
-  })
-
-  setupRouterSsrQueryIntegration({ router, queryClient: context.queryClient })
-  onAuthFailure(() => {
-    context.queryClient.clear()
-    void router.navigate({ to: '/login' })
-  })
-
-  return router
-}
-
-declare module '@tanstack/react-router' {
+import { createRouter } from "@tanstack/react-router";
+import { configureSession } from "@/api/client";
+import { StatusView } from "@/components/status/StatusView";
+import { queryClient } from "@/lib/queryClient";
+import { resetWorkspaceSession, useAppStore } from "@/store/appStore";
+import { routeTree } from "./routeTree.gen";
+/** 全局路由与登录过期后的工作区清理。 */
+export const router = createRouter({
+  routeTree,
+  defaultNotFoundComponent: () => <StatusView kind="not-found" home />,
+  defaultErrorComponent: ({ reset }) => (
+    <StatusView kind="server-error" onRetry={reset} />
+  ),
+});
+configureSession({
+  bearerToken: () => useAppStore.getState().impersonationToken,
+  onSessionExpired: () => {
+    resetWorkspaceSession(queryClient);
+    void router.navigate({ to: "/login", replace: true });
+  },
+});
+declare module "@tanstack/react-router" {
   interface Register {
-    router: ReturnType<typeof getRouter>
+    router: typeof router;
   }
 }

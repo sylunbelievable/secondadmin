@@ -1,96 +1,114 @@
-import { client } from './generated/client.gen'
+import { client } from "./generated/client.gen";
+import { authRefresh } from "./generated/sdk.gen";
+import type {
+  AuthLoginData,
+  AuthRefreshData,
+  Failure,
+  PlatformLoginData,
+} from "./generated/types.gen";
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8080'
-let refreshing: Promise<void> | undefined
-let authFailureHandler: (() => void) | undefined
-let authFailureNotified = false
-
-function notifyAuthFailure() {
-  if (authFailureNotified) return
-  authFailureNotified = true
-  authFailureHandler?.()
-}
-
-function cookie(name: string) {
-  if (typeof document === 'undefined') return
-  return document.cookie
-    .split('; ')
-    .find((part) => part.startsWith(`${name}=`))
-    ?.split('=')
-    .slice(1)
-    .join('=')
-}
-
-function withCSRF(request: Request) {
-  if (['GET', 'HEAD'].includes(request.method)) return request
-  const csrf = cookie('csrf_token')
-  if (!csrf) return request
-  const headers = new Headers(request.headers)
-  headers.set('X-CSRF-Token', decodeURIComponent(csrf))
-  return new Request(request, { headers })
-}
-
-async function refreshSession() {
-  const headers = new Headers({ 'Content-Type': 'application/json' })
-  const csrf = cookie('csrf_token')
-  if (csrf) headers.set('X-CSRF-Token', decodeURIComponent(csrf))
-  const response = await fetch(`${API_URL}/api/v1/auth/refresh`, {
-    method: 'POST',
-    body: '{}',
-    headers,
-    credentials: 'include',
-  })
-  if (!response.ok) throw new Error('登录已过期')
-}
-
-const authFetch: typeof fetch = async (input, init) => {
-  const request = withCSRF(new Request(input, init))
-  const response = await fetch(request.clone())
-  const path = new URL(request.url).pathname
-  if (path === '/api/v1/auth/login' && response.ok) authFailureNotified = false
-  if (response.status !== 401 || path === '/api/v1/auth/login' || path === '/api/v1/auth/refresh') {
-    return response
+/** 保留服务端错误码、请求标识与表单错误。 */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly code: string,
+    message: string,
+    public readonly requestId?: string,
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
   }
-  refreshing ??= refreshSession()
+  static async from(response: Response) {
+    const data: Partial<Failure> | null = await response
+      .json()
+      .catch(() => null);
+    return new ApiError(
+      response.status,
+      data?.code ?? "HTTP_ERROR",
+      data?.message || "请求失败，请稍后重试",
+      data?.requestId,
+      data?.details,
+    );
+  }
+}
+let bearerToken: () => string | null = () => null;
+let onSessionExpired = () => {};
+let generation = 0;
+let refreshing: Promise<void> | undefined;
+
+/** 注册内存中的代理凭据和会话失效处理器。 */
+export function configureSession(options: {
+  bearerToken?: () => string | null;
+  onSessionExpired: () => void;
+}) {
+  bearerToken = options.bearerToken ?? (() => null);
+  onSessionExpired = options.onSessionExpired;
+}
+function getCookie(name: string) {
+  const value = document.cookie
+    .split(/;\s*/)
+    .find((entry) => entry.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+  return value && decodeURIComponent(value);
+}
+function send(original: Request, token: string | null) {
+  const request = original.clone();
+  if (token) request.headers.set("Authorization", `Bearer ${token}`);
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
+    const csrf = getCookie("csrf_token");
+    if (csrf) request.headers.set("X-CSRF-Token", csrf);
+    else request.headers.delete("X-CSRF-Token");
+  }
+  return fetch(request);
+}
+const excluded: ReadonlySet<string> = new Set<
+  (AuthLoginData | PlatformLoginData | AuthRefreshData)["url"]
+>([
+  "/api/v1/auth/login",
+  "/api/v1/platform/auth/login",
+  "/api/v1/auth/refresh",
+]);
+
+function refresh(origin: string) {
+  // 并发请求共享刷新，晚到的旧请求通过代次识别已经完成的刷新。
+  refreshing ??= authRefresh({ baseUrl: origin, body: {}, throwOnError: true })
     .then(() => {
-      authFailureNotified = false
+      generation++;
     })
     .catch((error) => {
-      notifyAuthFailure()
-      throw error
+      onSessionExpired();
+      throw error instanceof ApiError
+        ? error
+        : new ApiError(401, "SESSION_EXPIRED", "登录已过期");
     })
     .finally(() => {
-      refreshing = undefined
-    })
-  try {
-    await refreshing
-  } catch (error) {
-    throw error
-  }
-  const retried = await fetch(request.clone())
-  if (retried.status === 401) notifyAuthFailure()
-  return retried
+      refreshing = undefined;
+    });
+  return refreshing;
 }
 
+/** 写请求每次发送前读取最新防伪令牌，代理会话禁止刷新。 */
+export const apiFetch: typeof fetch = async (input, init) => {
+  const original = new Request(input, init);
+  const { pathname, origin } = new URL(original.url);
+  const token = bearerToken();
+  const started = generation;
+  let response = await send(original, token);
+  if (response.status === 401 && !excluded.has(pathname)) {
+    if (!token) {
+      if (started === generation) await refresh(origin);
+      // 刷新会轮换 Cookie，必须从原始请求重新克隆并重读新令牌。
+      response = await send(original, null);
+    }
+    if (response.status === 401) onSessionExpired();
+  }
+  if (!response.ok) throw await ApiError.from(response);
+  return response;
+};
 client.setConfig({
-  baseUrl: API_URL,
-  credentials: 'include',
-  fetch: authFetch,
-})
-
-export function onAuthFailure(handler: () => void) {
-  authFailureHandler = handler
-  authFailureNotified = false
-  return () => {
-    if (authFailureHandler === handler) authFailureHandler = undefined
-  }
-}
-
-export function errorMessage(error: unknown) {
-  if (error instanceof Error) return error.message
-  if (error && typeof error === 'object' && 'message' in error) {
-    const message = String(error.message)
-    return 'requestId' in error && error.requestId ? `${message}（请求 ID：${String(error.requestId)}）` : message
-  }
-  return '请求失败，请稍后重试'
-}
+  baseUrl: "",
+  credentials: "include",
+  fetch: apiFetch,
+  throwOnError: true,
+});
