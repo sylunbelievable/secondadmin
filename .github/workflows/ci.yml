@@ -192,20 +192,32 @@ jobs:
       - name: Build SPA & verify zero devtools in dist
         run: |
           bun run build
-          ! grep -rnE 'tanstack-query-devtools|tanstack-router-devtools|TanStackRouterDevtools|ReactQueryDevtools' dist/
+          if grep -rnE 'tanstack-query-devtools|tanstack-router-devtools|TanStackRouterDevtools|ReactQueryDevtools' dist/; then
+            echo "错误：生产构建产物 dist/ 中检测到 Devtools 残留"
+            exit 1
+          fi
 
       - name: Dependency and architecture guards
         run: |
           # 禁止 "latest" / "*" 等漂移版本
-          ! grep -nE ':[[:space:]]*"(latest|\*)"' package.json
+          if grep -nE ':[[:space:]]*"(latest|\*)"' package.json; then
+            echo "错误：package.json 存在漂移版本"
+            exit 1
+          fi
           # 禁止 Tailwind、无头组件库、其他图标库、第二套 UI 体系及非白名单 TanStack 包
-          ! grep -nE '"(tailwindcss|@tailwindcss/[^"]+|radix-ui|@radix-ui/[^"]+|lucide-react|@ant-design/pro-components|@ant-design/v5-patch-for-react-19|@tanstack/react-table|@tanstack/react-form|@tanstack/react-store|@tanstack/react-pacer|@tanstack/react-db|@tanstack/react-devtools|@tanstack/react-start|@tanstack/start|@mui/[^"]+|@chakra-ui/[^"]+|@mantine/[^"]+|bootstrap|element-plus|@arco-design/[^"]+)"[[:space:]]*:' package.json
+          if grep -nE '"(tailwindcss|@tailwindcss/[^"]+|radix-ui|@radix-ui/[^"]+|lucide-react|@ant-design/pro-components|@ant-design/v5-patch-for-react-19|@tanstack/react-table|@tanstack/react-form|@tanstack/react-store|@tanstack/react-pacer|@tanstack/db|@tanstack/react-db|@tanstack/react-devtools|@tanstack/react-start|@tanstack/start|@mui/[^"]+|@chakra-ui/[^"]+|@mantine/[^"]+|bootstrap|element-plus|@arco-design/[^"]+)"[[:space:]]*:' package.json; then
+            echo "错误：package.json 引入了规范禁止的依赖"
+            exit 1
+          fi
           # 仓库仅允许保留 Bun 锁文件
           test ! -e package-lock.json
           test ! -e pnpm-lock.yaml
           test ! -e yarn.lock
           # 禁止在业务源码中硬编码十六进制颜色（生成目录除外）
-          ! grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include='*.ts' --include='*.tsx' --include='*.css' --exclude-dir=generated
+          if grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include='*.ts' --include='*.tsx' --include='*.css' --exclude-dir=generated; then
+            echo "错误：业务源码中存在硬编码十六进制颜色"
+            exit 1
+          fi
 
   # 部署配置与镜像构建校验
   deploy-check:

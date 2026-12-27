@@ -15,8 +15,10 @@ DEV_ENV_FILE ?= .env
 GO_CACHE ?= $(CURDIR)/.cache/go-build
 # 加载本地环境变量：优先 .env，否则使用 .env.example
 DEV_ENV = set -a; if [ -f $(DEV_ENV_FILE) ]; then . $(DEV_ENV_FILE); else . .env.example; fi; set +a;
-# 生产编排：基础 compose.yaml + 环境 overlay
-COMPOSE = docker compose --env-file $(ENV_FILE) -f deploy/compose.yaml -f deploy/compose.$(DEPLOY_ENV).yaml
+# 生产编排：按 DEPLOY_ENV 隔离 Compose 项目名，防止与本地 dev 或不同环境共用数据卷
+# （如从旧版无 -p 的 deploy_* 卷升级，请先 pg_dump 备份再迁移到 secondadmin-<env>_postgres_data）
+COMPOSE = docker compose -p secondadmin-$(DEPLOY_ENV) --env-file $(ENV_FILE) -f deploy/compose.yaml -f deploy/compose.$(DEPLOY_ENV).yaml
+DEV_COMPOSE = docker compose -p secondadmin-dev -f deploy/docker-compose.yml
 
 # ---------- 本地开发 ----------
 
@@ -32,13 +34,13 @@ dev-iris:
 dev-worker:
 	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/worker
 
-# 启动本地依赖：PG17(pgvector)、Redis 7、NATS 2.14+、本地 S3
+# 启动本地依赖：PG17(pgvector)、Redis 7、NATS 2.14+、本地 S3（隔离项目名 secondadmin-dev）
 dev-deps:
-	docker compose -f deploy/docker-compose.yml up -d
+	$(DEV_COMPOSE) up -d
 
 # 停止并移除本地依赖
 dev-deps-down:
-	docker compose -f deploy/docker-compose.yml down
+	$(DEV_COMPOSE) down
 
 # 启动前端 Vite 开发服务器（http://localhost:5173）
 web-dev:

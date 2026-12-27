@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -195,14 +196,30 @@ func run() error {
 		return fmt.Errorf("start authz sync: %w", err)
 	}
 
+	// 独立周期采样 Outbox 未发布积压数，确保 Worker 宕机时 API /metrics 仍可观测积压并触发告警
+	var bgWG sync.WaitGroup
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		outboxMetricLoop(syncCtx, database, m, log)
+	}()
+	stopBackground := func() {
+		syncCancel()
+		authorizer.Wait()
+		bgWG.Wait()
+	}
+
 	// 6. 初始化 S3 兼容对象存储（可选：未配置桶时降级，文件直传接口将返回 503）
 	var storeProvider storage.Provider
 	if strings.TrimSpace(cfg.Storage.Bucket) != "" {
 		sp, spErr := storage.NewS3Provider(cfg.Storage)
 		if spErr != nil {
-			syncCancel()
-			authorizer.Wait()
+			stopBackground()
 			return fmt.Errorf("init storage provider: %w", spErr)
+		}
+		// 非生产环境自动确保目标存储桶存在，避免 local-s3 / 开发环境冷启动上传报错
+		if cfg.Environment != "prod" {
+			ensureBucketWithRetry(syncCtx, sp, log)
 		}
 		storeProvider = sp
 	} else {
@@ -224,8 +241,7 @@ func run() error {
 		Storage:    storeProvider,
 	})
 	if err != nil {
-		syncCancel()
-		authorizer.Wait()
+		stopBackground()
 		_ = auditSink.Close()
 		return err
 	}
@@ -240,8 +256,7 @@ func run() error {
 	c := cfg.HTTP
 	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{func(context.Context) error { return ids.Healthy() }, database.PingPrimary, redisReady})
 	if err != nil {
-		syncCancel()
-		authorizer.Wait()
+		stopBackground()
 		_ = auditSink.Close()
 		return err
 	}
@@ -267,15 +282,14 @@ func run() error {
 	go func() { done <- srv.ListenAndServe() }()
 	select {
 	case err := <-done:
-		syncCancel()
-		authorizer.Wait()
+		stopBackground()
 		_ = auditSink.Close()
 		if natsClient != nil {
 			_ = natsClient.Drain()
 		}
 		return err
 	case <-ctx.Done():
-		// 优雅停机顺序：撤 readiness -> 摘流等待 -> 限时 Shutdown -> 停权限同步 -> 排空审计 -> Drain NATS -> 关池
+		// 优雅停机顺序：撤 readiness -> 摘流等待 -> 限时 Shutdown -> 停权限同步与指标采样 -> 排空审计 -> Drain NATS -> 关池
 		ready.Store(false)
 	}
 	time.Sleep(c.DrainDelay)
@@ -288,11 +302,62 @@ func run() error {
 	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
 		shutdownErr = errors.Join(shutdownErr, err)
 	}
-	syncCancel()
-	authorizer.Wait()
+	stopBackground()
 	shutdownErr = errors.Join(shutdownErr, auditSink.Close())
 	if natsClient != nil {
 		shutdownErr = errors.Join(shutdownErr, natsClient.Drain())
 	}
 	return shutdownErr
+}
+
+// outboxMetricLoop 定期从主库统计未发布 Outbox 事件数并写入 Prometheus 指标。
+// 该采样独立于 Worker 进程，确保 Worker 离线时仍能通过 API /metrics 发现积压。
+func outboxMetricLoop(ctx context.Context, database *db.DB, m *metrics.Registry, log *zap.Logger) {
+	sample := func() {
+		sampleCtx, cancel := context.WithTimeout(db.WithSystemBypass(ctx, "metrics_outbox_pending"), 3*time.Second)
+		defer cancel()
+		var n int64
+		if err := database.WithPrimary(sampleCtx).Raw("SELECT count(*) FROM sys_outbox_events WHERE published_at IS NULL").Scan(&n).Error; err != nil {
+			if ctx.Err() == nil {
+				log.Warn("采样 Outbox 待发布事件数失败", zap.Error(err))
+			}
+			return
+		}
+		m.OutboxPendingEvents.Set(float64(n))
+	}
+	sample()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			sample()
+		}
+	}
+}
+
+// ensureBucketWithRetry 在非生产环境启动时幂等初始化目标 S3 存储桶，兼容本地对象存储冷启动竞态。
+func ensureBucketWithRetry(ctx context.Context, sp *storage.S3Provider, log *zap.Logger) {
+	var lastErr error
+	for attempt := range 3 {
+		bucketCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		lastErr = sp.EnsureBucket(bucketCtx)
+		cancel()
+		if lastErr == nil {
+			return
+		}
+		if attempt < 2 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	log.Warn("初始化对象存储桶失败，请确认存储服务已启动并提前创建目标桶",
+		zap.String("bucket", sp.Bucket()),
+		zap.Error(lastErr),
+	)
 }

@@ -11,16 +11,19 @@ x-backend-env: &backend-env
   REDIS_ADDR: "${REDIS_ADDR:-redis:6379}"
   REDIS_PASSWORD: "${REDIS_PASSWORD:?set REDIS_PASSWORD}"
   NATS_URL: "${NATS_URL:-nats://nats:4222}"
-  STORAGE_ENDPOINT: "${STORAGE_ENDPOINT:-http://storage:9000}"
+  NATS_STREAM_REPLICAS: "${NATS_STREAM_REPLICAS:-1}"
+  # 对象存储默认留空以在未配置时明确降级 503，避免隐式指向未启用的 storage 容器或默认弱凭证
+  STORAGE_ENDPOINT: "${STORAGE_ENDPOINT:-}"
   STORAGE_PUBLIC_ENDPOINT: "${STORAGE_PUBLIC_ENDPOINT:-}"
   STORAGE_REGION: "${STORAGE_REGION:-us-east-1}"
-  STORAGE_BUCKET: "${STORAGE_BUCKET:-secondadmin}"
-  STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:-minioadmin}"
-  STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:-minioadmin}"
+  STORAGE_BUCKET: "${STORAGE_BUCKET:-}"
+  STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:-}"
+  STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:-}"
   STORAGE_USE_PATH_STYLE: "${STORAGE_USE_PATH_STYLE:-true}"
   JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET}"
   COOKIE_SECURE: "${COOKIE_SECURE:-true}"
   ID_USE_REDIS_LEASE: "${ID_USE_REDIS_LEASE:-true}"
+  HTTP_CORS_ORIGINS_JSON: '${HTTP_CORS_ORIGINS_JSON:?set HTTP_CORS_ORIGINS_JSON}'
   HTTP_TRUSTED_PROXIES_JSON: '${HTTP_TRUSTED_PROXIES_JSON:-["172.16.0.0/12"]}'
 
 services:
@@ -74,8 +77,11 @@ services:
     restart: unless-stopped
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY:-minioadmin}"
-      MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_KEY:-minioadmin}"
+      MINIO_ROOT_USER: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY}"
+      MINIO_ROOT_PASSWORD: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY}"
+    # 仅绑定回环地址，便于本机/预发浏览器访问预签名直传地址（STORAGE_PUBLIC_ENDPOINT）
+    ports:
+      - "127.0.0.1:${STORAGE_PORT:-9000}:9000"
     volumes:
       - storage_data:/data
     healthcheck:

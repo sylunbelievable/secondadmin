@@ -209,12 +209,12 @@ make openapi-check
 
 部署文件：`deploy/compose.yaml` + `deploy/compose.staging.yaml` / `deploy/compose.prod.yaml` overlay，环境变量文件为 `deploy/.env.staging` / `deploy/.env.prod`（从对应 `.example` 复制，替换强随机密码与 `JWT_SECRET`）。默认 `DEPLOY_ENV=staging`，可传 `DEPLOY_ENV=prod` 切换。
 
-拓扑：仅 **单一 `gateway`（nginx）** 对外暴露 `HTTP_PORT`（默认 `8080`），同源提供前端 SPA 静态资源并转发 `/api/`、`/healthz`、`/readyz` 到内部 `api`；内部包含 `api`、`worker`、`postgres`（PG17 + `pgvector`）、`redis`、`nats`；`migrate` 为一次性迁移服务，`bootstrap` 位于 `bootstrap` profile，`observability` profile 提供 Prometheus 抓取、告警规则与 Grafana 面板。
+拓扑：仅 **单一 `gateway`（非特权 Nginx）** 对外暴露 `HTTP_PORT`（默认 `8080`），同源托管前端 SPA 静态资源并转发 `/api/` 到内部 `api`（`/readyz` 与 `/metrics` 对外返回 404，仅限容器内网直接访问）；内部包含 `api`、`worker`、`postgres`（PG17 + `pgvector`）、`redis`、`nats`；`local-s3` profile 可按需启动内置 Silo 对象存储，`migrate` 为一次性迁移服务，`bootstrap` 位于 `bootstrap` profile，`observability` profile 提供 Prometheus 抓取与告警规则（可对接外部 Grafana 展示）。
 
 常用命令：
 
 ```bash
-make deploy-config      # 校验当前 DEPLOY_ENV 的 Compose 配置
+make deploy-config      # 校验当前 DEPLOY_ENV 的 Compose 配置（按 -p secondadmin-$(DEPLOY_ENV) 隔离数据卷）
 make deploy-deps        # 仅启动 postgres、redis、nats
 make deploy-migrate     # 通过 migrate 服务执行数据库迁移
 make deploy-bootstrap   # 通过 bootstrap profile 初始化平台超管、默认租户与基础数据
@@ -224,24 +224,26 @@ make deploy-down        # 停止并移除
 make deploy-backup      # pg_dump 备份到 backups/
 ```
 
-可观测性：`observability` profile 中的 Prometheus 抓取 `api` / `worker` 的 `/metrics`，配套告警规则与 Grafana 面板，覆盖 HTTP 请求量与延迟（`secondadmin_http_requests_total`、`secondadmin_http_request_duration_seconds`）、副本健康/延迟/回退（`secondadmin_db_replica_*`）、连接池（`secondadmin_db_pool_*`）与 Outbox 积压（`secondadmin_queue_outbox_pending_events`）。
+可观测性：`observability` profile 中的 Prometheus 抓取内部 `api:8080/metrics` 与 `worker:8081/metrics` 并加载 `deploy/alerts.yml`（可接入外部 Grafana），覆盖 HTTP 请求量与延迟（`secondadmin_http_requests_total`、`secondadmin_http_request_duration_seconds`）、副本健康/延迟/回退（`secondadmin_db_replica_*`）、连接池（`secondadmin_db_pool_*`）、Outbox 积压（`secondadmin_queue_outbox_pending_events`，API 与 Worker 独立采样）与 Worker 存活告警（`SecondAdminWorkerDown`）。
 
 常用故障演练与排查：
 
 ```bash
-# 探针检查：/readyz 只校验节点租约、主库与 Redis，从库或 NATS 抖动不会误摘流
+# 探针检查：公网网关仅暴露 /healthz；/readyz 与 /metrics 对外隐藏，需在内网/容器内检查
 curl -fsS http://127.0.0.1:${HTTP_PORT:-8080}/healthz
-curl -fsS http://127.0.0.1:${HTTP_PORT:-8080}/readyz
+docker compose -p secondadmin-staging --env-file deploy/.env.staging -f deploy/compose.yaml exec -T api /app/healthcheck
+docker compose -p secondadmin-staging --env-file deploy/.env.staging -f deploy/compose.yaml exec -T worker /app/healthcheck
 
-# 引擎回滚：将 HTTP_ENGINE 改回 gin 后重新部署
-DEPLOY_ENV=staging make deploy-up
+# 引擎热切与回滚：通过环境变量切换 HTTP_ENGINE=iris14|gin 并重建 api 容器
+HTTP_ENGINE=iris14 DEPLOY_ENV=staging make deploy-up
+HTTP_ENGINE=gin DEPLOY_ENV=staging make deploy-up
 
 # 只读副本故障演练：停止/延迟副本后观察
 # secondadmin_db_replica_healthy 归零、secondadmin_db_replica_fallback_total 增长，读请求自动回退主库
 
-# 队列与 Outbox 演练：停止 worker 或 nats 后观察
-# secondadmin_queue_outbox_pending_events 持续上升；恢复后自动补发，失败任务进入 DLQ
-# 可在后台“异步任务”页对失败/死信任务执行重放（POST /api/v1/jobs/:id/replay）
+# 队列与 Outbox 演练：停止 nats 后验证 api /app/healthcheck 保持健康且业务写入落入 sys_outbox_events，
+# 此时 API 侧 secondadmin_queue_outbox_pending_events 指标上升；恢复 nats 后 Worker 自动排空补发，
+# 失败/死信任务可在后台“异步任务”页执行授权重放（POST /api/v1/jobs/:id/replay）
 
 # 迁移与备份
 make migrate-status

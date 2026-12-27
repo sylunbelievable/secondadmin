@@ -22,15 +22,25 @@ groups:
           summary: "读请求回退主库速率异常"
           description: "副本回退原因 {{ $labels.reason }} 的 5 分钟回退速率大于 0，已持续 2 分钟。"
 
-      # 事务性 Outbox 待发布事件积压超过阈值，提示 NATS 或 Relay 异常
+      # 事务性 Outbox 待发布事件积压超过阈值（取 API 与 Worker 采样最大值，即使 Worker 宕机仍可触发）
       - alert: SecondAdminOutboxBacklog
-        expr: secondadmin_queue_outbox_pending_events > 100
+        expr: max(secondadmin_queue_outbox_pending_events) > 100
         for: 2m
         labels:
           severity: warning
         annotations:
           summary: "Outbox 待发布事件积压"
           description: "待发布 Outbox 事件数 {{ $value }} 已超过 100 并持续 2 分钟，请检查 Worker 与 NATS 状态。"
+
+      # 异步 Worker 抓取目标离线，提示 Outbox 转发与队列消费中断
+      - alert: SecondAdminWorkerDown
+        expr: up{job="secondadmin-worker"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "异步 Worker 进程离线"
+          description: "Prometheus 连续 1 分钟无法抓取 secondadmin-worker 指标，请立即检查 Worker 容器与 NATS 连接。"
 
       # HTTP 5xx 占比超过 2%，提示接口大面积异常
       - alert: SecondAdminHighHTTP5xxRate

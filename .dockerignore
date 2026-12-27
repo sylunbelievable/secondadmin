@@ -4,6 +4,12 @@
 .cache
 .env
 .env.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
 backups
 Illustration
 src/server
