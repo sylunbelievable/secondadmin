@@ -3,7 +3,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { Alert, Button, Card, Flex, Form, Input, Tabs } from "antd";
 import { type AuthLoginData, authLogin, platformLogin } from "@/api/generated";
 import { requiredText } from "@/features/dashboard/catalog";
-import { resetWorkspaceSession } from "@/store/appStore";
+import { publishSessionChange, resetWorkspaceSession } from "@/store/appStore";
 import styles from "./LoginPage.module.css";
 
 const route = getRouteApi("/login");
@@ -18,7 +18,16 @@ export function LoginPage() {
         body,
         throwOnError: true,
       }),
-    onSuccess: () => {
+    onSuccess: ({
+      data: {
+        data: { principal },
+      },
+    }) => {
+      publishSessionChange({
+        sessionId: principal.sessionId,
+        tenantId: principal.tenantId,
+        mode,
+      });
       resetWorkspaceSession(client, mode);
       return navigate({ to: "/", replace: true });
     },

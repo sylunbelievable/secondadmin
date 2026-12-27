@@ -37,7 +37,12 @@ import {
   platformLogout,
 } from "@/api/generated";
 import { menuOptions } from "@/api/session";
-import { resetWorkspaceSession, useAppStore } from "@/store/appStore";
+import {
+  isSessionInvalidated,
+  publishSessionChange,
+  resetWorkspaceSession,
+  useAppStore,
+} from "@/store/appStore";
 import { useThemeStore } from "@/store/themeStore";
 import { PermissionContext } from "../pro/Permission";
 import { StatusView } from "../status/StatusView";
@@ -161,7 +166,7 @@ export function AdminLayout({
   const mode = useAppStore((s) => s.workspaceMode);
   const platform =
     mode === "platform" && identity.principal.isPlatformAdmin && !info;
-  const menus = useQuery({ ...menuOptions, enabled: !platform });
+  const menus = useQuery({ ...menuOptions(), enabled: !platform });
   const { items, titles, access } = useMemo(
     () => navigation(platform, menus.data),
     [platform, menus.data],
@@ -277,6 +282,13 @@ export function AdminLayout({
             action={
               <Button
                 onClick={() => {
+                  const previous = useAppStore.getState().platformIdentity;
+                  if (!previous?.sessionId || isSessionInvalidated()) {
+                    resetWorkspaceSession(qc);
+                    void navigate({ to: "/login", replace: true });
+                    return;
+                  }
+                  publishSessionChange({ ...previous, mode: "platform" });
                   resetWorkspaceSession(qc, "platform");
                   void navigate({ to: "/", replace: true });
                 }}
