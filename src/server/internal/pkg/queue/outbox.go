@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
 )
 
 // WriteOutbox 使用调用方的业务事务写入，提交后才对转发器可见。
@@ -31,11 +32,12 @@ func WriteOutbox(ctx context.Context, tx *gorm.DB, env Envelope) (uuid.UUID, err
 
 // OutboxRelay 通过主库租约协调多个转发实例。
 type OutboxRelay struct {
-	db   *gorm.DB
-	pub  Publisher
-	cfg  config.NATS
-	log  *zap.Logger
-	wake chan struct{}
+	db      *gorm.DB
+	pub     Publisher
+	cfg     config.NATS
+	log     *zap.Logger
+	metrics *metrics.Registry
+	wake    chan struct{}
 }
 
 // NewOutboxRelay 构建转发器，数据库必须指向主库。
@@ -43,8 +45,11 @@ func NewOutboxRelay(primary *gorm.DB, pub Publisher, cfg config.NATS, log *zap.L
 	if log == nil {
 		log = zap.NewNop()
 	}
-	return &OutboxRelay{primary, pub, cfg, log, make(chan struct{}, 1)}
+	return &OutboxRelay{db: primary, pub: pub, cfg: cfg, log: log, wake: make(chan struct{}, 1)}
 }
+
+// SetMetrics 注入 Prometheus 指标注册表，用于在每轮扫描后上报未发布发件箱积压数。
+func (r *OutboxRelay) SetMetrics(m *metrics.Registry) { r.metrics = m }
 
 // Notify 在事务提交后唤醒转发器，合并重复通知。
 func (r *OutboxRelay) Notify() {
@@ -68,6 +73,11 @@ func (r *OutboxRelay) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		if err := r.relay(ctx); err != nil && ctx.Err() == nil {
 			r.log.Error("发件箱转发失败", zap.Error(err))
+		}
+		if r.metrics != nil {
+			if n, err := r.PendingCount(ctx); err == nil {
+				r.metrics.OutboxPendingEvents.Set(float64(n))
+			}
 		}
 		select {
 		case <-ctx.Done():

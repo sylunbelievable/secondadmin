@@ -22,6 +22,7 @@ type Registry struct {
 	DBPoolWaitDurationSec   *prometheus.GaugeVec
 	DBPoolOpenConnections   *prometheus.GaugeVec
 	DBPoolInUseConnections  *prometheus.GaugeVec
+	OutboxPendingEvents     prometheus.Gauge
 }
 
 // NewRegistry creates an isolated Prometheus registry with Go, process, HTTP, and DB metrics.
@@ -89,6 +90,12 @@ func NewRegistry() *Registry {
 			Name:      "pool_in_use_connections",
 			Help:      "Current in-use connections in the DB pool.",
 		}, []string{"pool"}),
+		OutboxPendingEvents: prometheus.NewGauge(prometheus.GaugeOpts{
+			Namespace: "secondadmin",
+			Subsystem: "queue",
+			Name:      "outbox_pending_events",
+			Help:      "Current number of unpublished transactional outbox events waiting for NATS relay.",
+		}),
 	}
 
 	reg.MustRegister(
@@ -101,6 +108,7 @@ func NewRegistry() *Registry {
 		r.DBPoolWaitDurationSec,
 		r.DBPoolOpenConnections,
 		r.DBPoolInUseConnections,
+		r.OutboxPendingEvents,
 	)
 
 	return r

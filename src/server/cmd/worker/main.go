@@ -86,6 +86,7 @@ func run() (result error) {
 	defer cancel()
 	primary := database.WithPrimary(ctx)
 	relay := queue.NewOutboxRelay(primary, client, cfg.NATS, log)
+	relay.SetMetrics(m)
 	worker := queue.NewWorker(client, primary)
 
 	// 配置对象存储后注册文件异步 GC 消费者与过期 pending 定时清理协程。
