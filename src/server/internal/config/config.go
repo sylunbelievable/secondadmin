@@ -165,46 +165,40 @@ func LoadFromDir(dir string) (Config, error) {
 }
 
 // ParseReadDSNsJSON parses a JSON string array of read DSNs without comma splitting.
+// Rejects JSON null and null or non-string array entries.
 func ParseReadDSNsJSON(raw string) ([]string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return nil, nil
 	}
-	var dsns []string
-	if err := json.Unmarshal([]byte(trimmed), &dsns); err != nil {
+	if trimmed == "null" {
+		return nil, errors.New("must be a JSON string array, not null")
+	}
+	var entries []*string
+	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
 		return nil, fmt.Errorf("must be a JSON string array: %w", err)
+	}
+	dsns := make([]string, len(entries))
+	for i, entry := range entries {
+		if entry == nil {
+			return nil, fmt.Errorf("entry at index %d cannot be null", i)
+		}
+		dsns[i] = *entry
 	}
 	return dsns, nil
 }
 
-// ResolveWriteDSNFromEnv resolves DB_WRITE_DSN with safe legacy fallback (DB_WRITER_DSN / DB_DSN)
-// for CLI tools (e.g., Goose migrations) that share the same parser.
+// ResolveWriteDSNFromEnv resolves canonical DB_WRITE_DSN (rejecting removed legacy vars).
 func ResolveWriteDSNFromEnv(configDefault string) (string, error) {
 	return resolveWriteDSN(configDefault)
 }
 
 func resolveWriteDSN(configDefault string) (string, error) {
-	primary := strings.TrimSpace(os.Getenv("DB_WRITE_DSN"))
-	legacyWriter := strings.TrimSpace(os.Getenv("DB_WRITER_DSN"))
-	legacyDSN := strings.TrimSpace(os.Getenv("DB_DSN"))
-
-	if primary != "" {
-		if legacyWriter != "" && legacyWriter != primary {
-			return "", errors.New("conflicting DB_WRITE_DSN and legacy DB_WRITER_DSN")
-		}
-		if legacyDSN != "" && legacyDSN != primary {
-			return "", errors.New("conflicting DB_WRITE_DSN and legacy DB_DSN")
-		}
+	if strings.TrimSpace(os.Getenv("DB_WRITER_DSN")) != "" || strings.TrimSpace(os.Getenv("DB_DSN")) != "" {
+		return "", errors.New("legacy DB_WRITER_DSN/DB_DSN are unsupported; use DB_WRITE_DSN")
+	}
+	if primary := strings.TrimSpace(os.Getenv("DB_WRITE_DSN")); primary != "" {
 		return primary, nil
-	}
-	if legacyWriter != "" && legacyDSN != "" && legacyWriter != legacyDSN {
-		return "", errors.New("conflicting legacy DB_WRITER_DSN and DB_DSN")
-	}
-	if legacyWriter != "" {
-		return legacyWriter, nil
-	}
-	if legacyDSN != "" {
-		return legacyDSN, nil
 	}
 	return strings.TrimSpace(configDefault), nil
 }
@@ -257,6 +251,8 @@ func (c Config) Validate() error {
 		return errors.New("database probe interval and timeout must be positive")
 	case c.Database.MaxReplicaLagBytes < 0:
 		return errors.New("database.maxReplicaLagBytes cannot be negative")
+	case c.Database.EnableRLS:
+		return errors.New("database.enableRls cannot be enabled until Phase 2 RLS policies are migrated")
 	}
 
 	for _, raw := range c.HTTP.TrustedProxies {

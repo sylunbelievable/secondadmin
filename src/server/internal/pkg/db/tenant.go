@@ -79,6 +79,12 @@ func RegisterTenantCallbacks(root *gorm.DB, tenantTables map[string]struct{}) er
 			if op != "create" {
 				s.AddClause(clause.Where{Exprs: []clause.Expression{tenantFilter(id)}})
 			}
+			if op == "create" {
+				if err := checkOnConflict(s); err != nil {
+					db.AddError(err)
+					return
+				}
+			}
 			if op == "create" || op == "update" {
 				// GORM can replace ReflectValue with Model before update callbacks.
 				// Inspect Dest to catch tenant changes in Updates(map[...]).
@@ -95,10 +101,47 @@ func RegisterTenantCallbacks(root *gorm.DB, tenantTables map[string]struct{}) er
 	cb := root.Callback()
 	return errors.Join(
 		cb.Query().Before("gorm:query").Register("tenant:query", guard("query")),
+		cb.Row().Before("gorm:row").Register("tenant:row", guard("row")),
 		cb.Update().Before("gorm:update").Register("tenant:update", guard("update")),
 		cb.Delete().Before("gorm:delete").Register("tenant:delete", guard("delete")),
 		cb.Create().Before("gorm:create").Register("tenant:create", guard("create")),
 	)
+}
+
+func checkOnConflict(s *gorm.Statement) error {
+	c, ok := s.Clauses["ON CONFLICT"]
+	if !ok {
+		return nil
+	}
+	oc, ok := c.Expression.(clause.OnConflict)
+	if !ok {
+		return ErrTenantMismatch
+	}
+	if !oc.UpdateAll && len(oc.DoUpdates) == 0 {
+		return nil
+	}
+	// Reject UpdateAll outright since it can overwrite tenant_id.
+	if oc.UpdateAll {
+		return ErrTenantMismatch
+	}
+	// Require tenant_id in conflict target columns so upserts cannot cross-tenant overwrite.
+	hasTenantCol := false
+	for _, col := range oc.Columns {
+		if strings.EqualFold(col.Name, "tenant_id") {
+			hasTenantCol = true
+			break
+		}
+	}
+	if !hasTenantCol {
+		return ErrTenantMismatch
+	}
+	// Reject any DoUpdates assignment that targets tenant_id.
+	for _, assign := range oc.DoUpdates {
+		if strings.EqualFold(assign.Column.Name, "tenant_id") {
+			return ErrTenantMismatch
+		}
+	}
+	return nil
 }
 
 func checkTenant(s *gorm.Statement, v reflect.Value, id uint64, create bool) error {

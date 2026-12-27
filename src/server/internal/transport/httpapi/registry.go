@@ -85,6 +85,9 @@ func Handle[I, O any](r *Registry, op Operation, fn func(context.Context, I) (O,
 		}{"OK", out, logger.RequestIDFromContext(req.Context())})
 	})
 	stack := r.AccessMiddleware[op.Access]
+	if op.Access != AccessPublic && len(stack) == 0 {
+		return fmt.Errorf("missing access middleware for non-public operation %q (access=%d)", op.ID, op.Access)
+	}
 	for i := len(stack) - 1; i >= 0; i-- {
 		h = stack[i](h)
 	}

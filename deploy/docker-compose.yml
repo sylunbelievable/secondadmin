@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     environment:
       POSTGRES_DB: secondadmin
       POSTGRES_USER: secondadmin
@@ -27,25 +27,6 @@ services:
       timeout: 3s
       retries: 10
 
-  mysql:
-    profiles: ["mysql"]
-    image: mysql:8.4
-    environment:
-      MYSQL_DATABASE: secondadmin
-      MYSQL_USER: secondadmin
-      MYSQL_PASSWORD: secondadmin
-      MYSQL_ROOT_PASSWORD: root
-    ports:
-      - "3306:3306"
-    volumes:
-      - mysql_data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
-
 volumes:
   postgres_data:
   redis_data:
-  mysql_data:

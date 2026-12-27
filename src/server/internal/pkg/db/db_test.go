@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -161,6 +162,33 @@ func TestTenant(t *testing.T) {
 	}
 	if !errors.Is(db.Create(&[]tenantRow{{TenantID: 42}, {TenantID: 10}}).Error, ErrTenantMismatch) {
 		t.Fatal("conflicting tenant")
+	}
+	// Row/Scan must also fail closed without tenant context.
+	var scanned string
+	if !errors.Is(root.Model(&tenantRow{}).Select("name").Scan(&scanned).Error, ErrTenantRequired) {
+		t.Fatal("unguarded scan/row")
+	}
+	// Unscoped ON CONFLICT updates must be rejected; tenant-scoped safe updates pass.
+	if !errors.Is(db.Clauses(clause.OnConflict{UpdateAll: true}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
+		t.Fatal("UpdateAll on conflict accepted")
+	}
+	if !errors.Is(db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"name"}),
+	}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
+		t.Fatal("unscoped conflict columns accepted")
+	}
+	if !errors.Is(db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"tenant_id", "name"}),
+	}).Create(&tenantRow{ID: 1, Name: "x"}).Error, ErrTenantMismatch) {
+		t.Fatal("tenant_id mutation in DoUpdates accepted")
+	}
+	if err := db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "tenant_id"}, {Name: "id"}},
+		DoUpdates: clause.AssignmentColumns([]string{"name"}),
+	}).Create(&tenantRow{ID: 1, Name: "x"}).Error; err != nil {
+		t.Fatalf("safe tenant-scoped upsert rejected: %v", err)
 	}
 	if err := root.WithContext(WithSystemBypass(t.Context(), "maintenance")).Create(&tenantRow{TenantID: 10}).Error; err != nil {
 		t.Fatal(err)

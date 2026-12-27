@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: secondadmin
@@ -30,6 +30,18 @@ services:
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
 
+  migrate:
+    image: ${API_IMAGE:-secondadmin-api}:${IMAGE_TAG:-latest}
+    build:
+      context: ../src/server
+    restart: "no"
+    entrypoint: ["/app/cli", "migrate", "up"]
+    environment:
+      DB_WRITE_DSN: ${DB_WRITE_DSN:-postgres://secondadmin:${POSTGRES_PASSWORD}@postgres:5432/secondadmin?sslmode=disable}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     image: ${API_IMAGE:-secondadmin-api}:${IMAGE_TAG:-latest}
     build:
@@ -37,17 +49,14 @@ services:
     restart: unless-stopped
     environment:
       APP_ENV: ${APP_ENV}
-      DB_DRIVER: postgres
-      DB_DSN: postgres://secondadmin:${POSTGRES_PASSWORD}@postgres:5432/secondadmin?sslmode=disable
-      DB_READ_WRITE_ENABLED: ${DB_READ_WRITE_ENABLED:-false}
-      DB_WRITER_DSN: ${DB_WRITER_DSN:-}
-      DB_READER_DSNS: ${DB_READER_DSNS:-}
+      HTTP_ENGINE: ${HTTP_ENGINE:-gin}
+      DB_WRITE_DSN: ${DB_WRITE_DSN:-postgres://secondadmin:${POSTGRES_PASSWORD}@postgres:5432/secondadmin?sslmode=disable}
+      DB_READ_DSNS_JSON: ${DB_READ_DSNS_JSON:-[]}
       REDIS_ADDR: redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-      ID_WORKER_ID: ${ID_WORKER_ID:-0}
-      JWT_SECRET: ${JWT_SECRET}
-      COOKIE_SECURE: "true"
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

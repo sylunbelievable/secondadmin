@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"strings"
 	"sync"
@@ -25,10 +26,11 @@ import (
 )
 
 type options struct {
-	log     *zap.Logger
-	metrics *metrics.Registry
-	vector  bool
-	timeout time.Duration
+	log          *zap.Logger
+	metrics      *metrics.Registry
+	vector       bool
+	timeout      time.Duration
+	tenantTables map[string]struct{}
 }
 type Option func(*options)
 
@@ -47,6 +49,12 @@ func WithPingTimeout(t time.Duration) Option {
 		if t > 0 {
 			o.timeout = t
 		}
+	}
+}
+
+func WithTenantTables(tables map[string]struct{}) Option {
+	return func(o *options) {
+		o.tenantTables = maps.Clone(tables)
 	}
 }
 
@@ -118,6 +126,16 @@ func OpenDatabase(ctx context.Context, cfg config.Database, opts ...Option) (*DB
 		// dbresolver v1.6.2 from skipping Resolve when only one replica is configured.
 		if err = d.read.Use(dbresolver.Register(dbresolver.Config{Replicas: append(replicas, primaryDial), Policy: d.policy})); err != nil {
 			return nil, err
+		}
+	}
+	if len(d.tenantTables) > 0 {
+		if err = RegisterTenantCallbacks(d.primary, d.tenantTables); err != nil {
+			return nil, err
+		}
+		if d.read != d.primary {
+			if err = RegisterTenantCallbacks(d.read, d.tenantTables); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if d.policy != nil || d.metrics != nil {

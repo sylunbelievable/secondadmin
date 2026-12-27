@@ -50,20 +50,26 @@ database:
 	}
 }
 
-func TestWriteDSNConflictAndReadDSNsJSON(t *testing.T) {
+func TestWriteDSNAndReadDSNsJSONValidation(t *testing.T) {
 	dir := writeTempConfig(t, `
 http:
   engine: gin
 `)
 	t.Setenv("APP_ENV", "dev")
 	t.Setenv("DB_WRITE_DSN", "postgres://a@127.0.0.1:5432/db")
-	t.Setenv("DB_WRITER_DSN", "postgres://b@127.0.0.1:5432/db")
+	t.Setenv("DB_WRITER_DSN", "postgres://a@127.0.0.1:5432/db")
 	t.Setenv("DB_DSN", "")
 	if _, err := LoadFromDir(dir); err == nil {
-		t.Fatal("expected conflict error when DB_WRITE_DSN and DB_WRITER_DSN differ")
+		t.Fatal("expected error when legacy DB_WRITER_DSN is set")
 	}
 
 	t.Setenv("DB_WRITER_DSN", "")
+	t.Setenv("DB_DSN", "postgres://a@127.0.0.1:5432/db")
+	if _, err := LoadFromDir(dir); err == nil {
+		t.Fatal("expected error when legacy DB_DSN is set")
+	}
+
+	t.Setenv("DB_DSN", "")
 	t.Setenv("DB_READ_DSNS_JSON", `["postgres://r1@127.0.0.1:5433/db?options=-c%20search_path%3Da,b"]`)
 	cfg, err := LoadFromDir(dir)
 	if err != nil {
@@ -73,8 +79,16 @@ http:
 		t.Fatalf("expected 1 read DSN (no comma split), got %d", len(cfg.Database.ReadDSNs))
 	}
 
-	t.Setenv("DB_READ_DSNS_JSON", "postgres://a,postgres://b")
+	for _, bad := range []string{"postgres://a,postgres://b", "null", `[null]`, `[123]`, `["postgres://ok", null]`} {
+		t.Setenv("DB_READ_DSNS_JSON", bad)
+		if _, err := LoadFromDir(dir); err == nil {
+			t.Fatalf("expected error for invalid DB_READ_DSNS_JSON=%s", bad)
+		}
+	}
+
+	t.Setenv("DB_READ_DSNS_JSON", "[]")
+	t.Setenv("DB_ENABLE_RLS", "true")
 	if _, err := LoadFromDir(dir); err == nil {
-		t.Fatal("expected error for non-JSON DB_READ_DSNS_JSON")
+		t.Fatal("expected error when DB_ENABLE_RLS=true before Phase 2 RLS policies")
 	}
 }

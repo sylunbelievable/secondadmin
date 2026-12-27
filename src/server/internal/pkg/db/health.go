@@ -78,17 +78,24 @@ func (d *DB) recordProbe(i int, ok bool, lag int64) {
 	}
 }
 
-func probe(ctx context.Context, pool *sql.DB, maxLag int64) (bool, int64) {
+func probe(ctx context.Context, primary, pool *sql.DB, maxLag int64) (bool, int64) {
 	var one int
 	if maxLag <= 0 {
 		err := pool.QueryRowContext(ctx, "SELECT 1").Scan(&one)
 		return err == nil && one == 1, 0
 	}
+	var writerLSN string
+	if err := primary.QueryRowContext(ctx, "SELECT pg_current_wal_lsn()::text").Scan(&writerLSN); err != nil || writerLSN == "" {
+		return false, -1
+	}
 	var recovery bool
-	var lag int64
+	var lag sql.NullInt64
 	err := pool.QueryRowContext(ctx, `SELECT 1, pg_is_in_recovery(),
-COALESCE(pg_wal_lsn_diff(pg_last_wal_receive_lsn(),pg_last_wal_replay_lsn()),0)::bigint`).Scan(&one, &recovery, &lag)
-	return err == nil && one == 1 && recovery && lag <= maxLag, lag
+pg_wal_lsn_diff($1::pg_lsn, pg_last_wal_replay_lsn())::bigint`, writerLSN).Scan(&one, &recovery, &lag)
+	if err != nil || one != 1 || !recovery || !lag.Valid || lag.Int64 < 0 {
+		return false, -1
+	}
+	return lag.Int64 <= maxLag, lag.Int64
 }
 
 func (d *DB) monitor(ctx context.Context, cfg config.Database) {
@@ -106,7 +113,7 @@ func (d *DB) monitor(ctx context.Context, cfg config.Database) {
 			pass.Go(func() {
 				probeCtx, cancel := context.WithTimeout(ctx, cfg.ProbeTimeout)
 				defer cancel()
-				ok, lag := probe(probeCtx, d.pools[i+1], cfg.MaxReplicaLagBytes)
+				ok, lag := probe(probeCtx, d.pools[0], d.pools[i+1], cfg.MaxReplicaLagBytes)
 				if ctx.Err() == nil {
 					d.recordProbe(i, ok, lag)
 				}

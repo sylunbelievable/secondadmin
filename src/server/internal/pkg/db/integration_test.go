@@ -123,7 +123,7 @@ func TestPostgreSQL(t *testing.T) {
 			if d.Mode() != "single" || d.primary != d.read || len(d.read.Plugins) != 0 || len(d.pools) != 1 {
 				t.Fatal("did not collapse")
 			}
-			if ok, _ := probe(ctx, d.PrimarySQLDB(), 1024); ok {
+			if ok, _ := probe(ctx, d.PrimarySQLDB(), d.PrimarySQLDB(), 1024); ok {
 				t.Fatal("lag check accepted a non-recovering server")
 			}
 			var n int

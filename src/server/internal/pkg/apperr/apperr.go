@@ -31,14 +31,14 @@ func (e *Error) Unwrap() error {
 	return e.Cause
 }
 
-// PublicMessage returns a safe message for API responses, redacting 5xx internal details.
+// PublicMessage returns a safe message for API responses, redacting all 5xx internal details.
 func (e *Error) PublicMessage() string {
 	if e == nil {
 		return "internal server error"
 	}
 	if e.HTTPStatus >= http.StatusInternalServerError {
-		if e.HTTPStatus == http.StatusServiceUnavailable && e.Message != "" {
-			return e.Message
+		if e.HTTPStatus == http.StatusServiceUnavailable {
+			return "service unavailable"
 		}
 		return "internal server error"
 	}
@@ -57,19 +57,21 @@ func (e *Error) PublicDetails() any {
 }
 
 // From converts any error into an *Error, mapping unknown errors to 500 internal error.
+// Always returns a shallow copy when defaulting fields so shared sentinel *Error values are never mutated.
 func From(err error) *Error {
 	if err == nil {
 		return nil
 	}
 	var appErr *Error
 	if errors.As(err, &appErr) && appErr != nil {
-		if appErr.HTTPStatus == 0 {
-			appErr.HTTPStatus = http.StatusInternalServerError
+		cp := *appErr
+		if cp.HTTPStatus == 0 {
+			cp.HTTPStatus = http.StatusInternalServerError
 		}
-		if appErr.Code == "" {
-			appErr.Code = "INTERNAL_ERROR"
+		if cp.Code == "" {
+			cp.Code = "INTERNAL_ERROR"
 		}
-		return appErr
+		return &cp
 	}
 	return Internal(err)
 }

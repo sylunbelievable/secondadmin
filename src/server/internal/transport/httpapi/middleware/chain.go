@@ -48,6 +48,15 @@ func Chain(h http.Handler, c config.HTTP, l *zap.Logger, m *metrics.Registry, au
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+func metricMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "OTHER"
+	}
+}
+
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get("X-Request-ID")
@@ -73,8 +82,9 @@ func AccessLogAndMetrics(engine string, l *zap.Logger, m *metrics.Registry, audi
 			log := logger.FromContext(r.Context(), l)
 			log.Info("http request", zap.String("engine", engine), zap.String("method", r.Method), zap.String("route", route), zap.Int("status", rw.Status()), zap.Int64("bytes", rw.BytesWritten()), zap.Duration("duration", duration))
 			if m != nil {
-				m.HTTPRequestsTotal.WithLabelValues(engine, r.Method, route, strconv.Itoa(rw.Status())).Inc()
-				m.HTTPRequestDuration.WithLabelValues(engine, r.Method, route).Observe(duration.Seconds())
+				method := metricMethod(r.Method)
+				m.HTTPRequestsTotal.WithLabelValues(engine, method, route, strconv.Itoa(rw.Status())).Inc()
+				m.HTTPRequestDuration.WithLabelValues(engine, method, route).Observe(duration.Seconds())
 			}
 			if audit != nil {
 				record := AuditRecord{logger.RequestIDFromContext(r.Context()), engine, r.Method, route, ClientIPFromContext(r.Context()), rw.Status(), rw.BytesWritten(), duration}

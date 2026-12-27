@@ -45,6 +45,9 @@ func TestRegistration(t *testing.T) {
 	if add("root", "/other", httpapi.AccessPublic) == nil || add("duplicate", "/", httpapi.AccessPublic) == nil || add("missing", "/access", 0) == nil {
 		t.Fatal("bad metadata accepted")
 	}
+	if add("unprotected", "/account", httpapi.AccessAccount) == nil || add("unprotected-admin", "/admin", httpapi.AccessTenantAdmin) == nil {
+		t.Fatal("non-public operation accepted without access middleware")
+	}
 	for _, p := range []string{"", "a", "/a/", "/a//b", "/:id", "/{id:uint64}", "/a{b}", "/{a}.json", "/{a}/{a}", "/*", "/{9a}", "/{_a}", "/{id", "/../a"} {
 		if err := add("invalid", p, httpapi.AccessPublic); err == nil {
 			t.Errorf("accepted %q", p)
