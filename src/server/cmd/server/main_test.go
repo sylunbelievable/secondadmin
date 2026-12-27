@@ -33,7 +33,7 @@ func TestServer(t *testing.T) {
 		}
 		var ready atomic.Bool
 		var dependency error
-		h, err := handler(c.HTTP, reg, zap.NewNop(), &ready, []ReadyCheck{func(context.Context) error { return dependency }})
+		h, err := handler(c.HTTP, reg, zap.NewNop(), nil, &ready, []ReadyCheck{func(context.Context) error { return dependency }})
 		if err != nil {
 			t.Fatal(err)
 		}

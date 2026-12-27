@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
@@ -24,12 +24,14 @@ import (
 
 type ReadyCheck func(context.Context) error
 
-func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, ready *atomic.Bool, checks []ReadyCheck) (http.Handler, error) {
+func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics.Registry, ready *atomic.Bool, checks []ReadyCheck) (http.Handler, error) {
 	build, err := httpapi.SelectEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
 	}
-	m := metrics.NewRegistry()
+	if m == nil {
+		m = metrics.NewRegistry()
+	}
 	health := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
 	readiness := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ready.Load() {
@@ -47,7 +49,7 @@ func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, ready *ato
 	routes := append(reg.Routes(),
 		httpapi.Route{Method: "GET", Path: "/healthz", H: health},
 		httpapi.Route{Method: "GET", Path: "/readyz", H: readiness},
-		httpapi.Route{Method: "GET", Path: "/metrics", H: promhttp.HandlerFor(m.Prom, promhttp.HandlerOpts{})})
+		httpapi.Route{Method: "GET", Path: "/metrics", H: m.Handler()})
 	h, err := build(routes)
 	if err != nil {
 		return nil, err
@@ -89,9 +91,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	m := metrics.NewRegistry()
+	initCtx, initCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	database, err := db.OpenDatabase(initCtx, cfg.Database, db.WithLogger(log), db.WithMetrics(m))
+	initCancel()
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	defer func() {
+		if closeErr := database.Close(); closeErr != nil {
+			log.Error("close database failed", zap.Error(closeErr))
+		}
+	}()
 	var ready atomic.Bool
 	c := cfg.HTTP
-	h, err := handler(c, reg, log, &ready, nil)
+	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{database.PingPrimary})
 	if err != nil {
 		return err
 	}
@@ -100,6 +114,12 @@ func run() error {
 	defer stop()
 	done := make(chan error, 1)
 	ready.Store(true)
+	log.Info("http server starting",
+		zap.String("engine", c.Engine),
+		zap.String("addr", c.Addr),
+		zap.String("db_mode", database.Mode()),
+		zap.Int("db_replicas", database.ReplicaCount()),
+	)
 	go func() { done <- srv.ListenAndServe() }()
 	select {
 	case err := <-done:
@@ -111,10 +131,10 @@ func run() error {
 	shutdown, cancel := context.WithTimeout(context.Background(), c.ShutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdown); err != nil {
-		return errors.Join(err, srv.Close())
+		return errors.Join(err, srv.Close(), database.Close())
 	}
 	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-		return err
+		return errors.Join(err, database.Close())
 	}
-	return nil
+	return database.Close()
 }
