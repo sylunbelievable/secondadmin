@@ -188,4 +188,25 @@ describe("跨标签页写入隔离", () => {
     expect(expired).not.toHaveBeenCalled();
     expect(call).toHaveBeenCalledOnce();
   });
+  it("双标签迟到刷新覆写 Cookie 后，通过 X-Session-ID 强绑定阻断新标签页跨租户提交", async () => {
+    // 模拟 B 标签已确认登录态 sid=b，但 A 标签晚到的刷新响应已把浏览器 Cookie 覆写为 A 的 csrf-a / sid-a。
+    publishSessionChange({
+      sessionId: "sid-b",
+      tenantId: "2",
+      mode: "tenant",
+    });
+    document.cookie = "csrf_token=csrf-a";
+    call.mockImplementationOnce(async (request: Request) => {
+      // 客户端必须携带本页已确认的 X-Session-ID: sid-b；服务端发现与 Cookie 主体 sid-a 不一致返回 409 SESSION_MISMATCH。
+      expect(request.headers.get("X-Session-ID")).toBe("sid-b");
+      expect(request.headers.get("X-CSRF-Token")).toBe("csrf-a");
+      return Response.json(
+        { code: "SESSION_MISMATCH", message: "session mismatch" },
+        { status: 409 },
+      );
+    });
+    await expect(write()).rejects.toMatchObject(changed);
+    expect(call).toHaveBeenCalledOnce();
+    expect(expired).toHaveBeenCalledOnce();
+  });
 });

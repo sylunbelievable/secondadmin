@@ -175,8 +175,14 @@ func (w *Worker) execute(ctx context.Context, msg jetstream.Msg, m *JobMeta, han
 			return PermanentError(errors.New("invalid job id"))
 		}
 		m.JobID = id
-		if err := w.updateJob(ctx, *m, "running"); err != nil {
+		// 原子抢占非终态任务；若消息在写入 succeeded 后丢 Ack 重投，直接跳过执行并确认，防止重复副作用。
+		terminal, err := w.claimJob(ctx, *m)
+		if err != nil {
 			return err
+		}
+		if terminal {
+			w.c.log.Info("跳过已终态任务的重复投递", zap.String("job_id", id.String()), zap.String("kind", m.Kind))
+			return nil
 		}
 	}
 	ctx = logger.WithRequestID(WithTraceID(ctx, m.TraceID), m.RequestID)
@@ -190,6 +196,32 @@ func (w *Worker) execute(ctx context.Context, msg jetstream.Msg, m *JobMeta, han
 		}
 	}
 	return nil
+}
+
+// claimJob 原子将非终态任务标记为 running；若任务已处于 succeeded 或 dead_letter 终态，返回 terminal=true 避免重投重复执行。
+func (w *Worker) claimJob(ctx context.Context, m JobMeta) (bool, error) {
+	var terminal bool
+	err := w.jobTx(ctx, m.TenantID, func(tx *gorm.DB) error {
+		result := tx.Exec(`UPDATE sys_async_jobs SET status='running',attempts=?,stream_seq=?,updated_at=now()
+ WHERE tenant_id=? AND id=? AND status NOT IN ('succeeded','dead_letter')`, m.NumDelivered, m.StreamSeq, m.TenantID, m.JobID)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 1 {
+			return nil
+		}
+		var status string
+		q := tx.Raw(`SELECT status FROM sys_async_jobs WHERE tenant_id=? AND id=?`, m.TenantID, m.JobID).Scan(&status)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected == 1 && (status == "succeeded" || status == "dead_letter") {
+			terminal = true
+			return nil
+		}
+		return PermanentError(errJobNotFound)
+	})
+	return terminal, err
 }
 
 func (w *Worker) updateJob(ctx context.Context, m JobMeta, status string) error {

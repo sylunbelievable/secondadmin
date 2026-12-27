@@ -407,6 +407,27 @@ func testWorkers(t *testing.T, c *Client, sql, workerDB *gorm.DB, jobs, dlq jets
 			must(t, err)
 		}
 	})
+
+	// 验证任务写入 succeeded 后若丢 Ack 重投，Worker 原子跳过终态任务且不重复执行处理器。
+	t.Run("SkipsAlreadySucceededRedelivery", func(t *testing.T) {
+		before := slow.Load()
+		doneID := uuid.New()
+		must(t, sql.Exec("INSERT INTO sys_async_jobs(id,tenant_id,kind,idem_key,status) VALUES(?,?,?,'done-key','succeeded')", doneID, tenant, "slow").Error)
+		send("slow", doneID)
+		eventually(t, func() bool {
+			info, err := jobs.Info(ctx)
+			must(t, err)
+			return info.State.Msgs == 1
+		})
+		if slow.Load() != before {
+			t.Fatalf("已成功终态任务重投后被重复执行: before=%d after=%d", before, slow.Load())
+		}
+		var status string
+		must(t, sql.Raw("SELECT status FROM sys_async_jobs WHERE id=? AND tenant_id=?", doneID, tenant).Scan(&status).Error)
+		if status != "succeeded" {
+			t.Fatalf("预期终态保持 succeeded，实际 %q", status)
+		}
+	})
 }
 
 type stubAdvisoryMsg struct {

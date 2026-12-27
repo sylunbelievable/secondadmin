@@ -30,13 +30,13 @@ func TestTenantRLS(t *testing.T) {
 	admin := stdlib.OpenDB(*cc)
 	defer admin.Close()
 
-	// 每次回退一个版本，检查三份迁移均可独立撤销。
-	for i, cmd := range []string{"up", "down", "down", "down", "up"} {
+	// 每次回退一个版本，检查四份迁移均可独立撤销与重放。
+	for i, cmd := range []string{"up", "down", "down", "down", "down", "up"} {
 		if err := Migrate(ctx, dsn, cmd); err != nil {
 			t.Fatal(cmd, err)
 		}
 		var version int
-		if err := admin.QueryRowContext(ctx, "SELECT max(version_id) FROM goose_db_version").Scan(&version); err != nil || version != []int{3, 2, 1, 0, 3}[i] {
+		if err := admin.QueryRowContext(ctx, "SELECT max(version_id) FROM goose_db_version").Scan(&version); err != nil || version != []int{4, 3, 2, 1, 0, 4}[i] {
 			t.Fatal(cmd, version, err)
 		}
 		t.Log(cmd, version)

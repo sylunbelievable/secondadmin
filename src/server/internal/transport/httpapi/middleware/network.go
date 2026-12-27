@@ -78,7 +78,7 @@ func CORS(origins []string) httpapi.Middleware {
 				h.Set("Access-Control-Allow-Credentials", "true")
 				if r.Method == "OPTIONS" {
 					h.Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
-					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, X-CSRF-Token")
+					h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, X-CSRF-Token, X-Session-ID")
 					w.WriteHeader(204)
 					return
 				}

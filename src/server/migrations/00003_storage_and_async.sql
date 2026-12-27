@@ -73,10 +73,6 @@ CREATE TABLE sys_async_jobs (
     UNIQUE (tenant_id, kind, idem_key)
 );
 
--- 每个来源最多保留一个在途或成功的重放任务。
-CREATE UNIQUE INDEX uq_sys_async_jobs_active_replay ON sys_async_jobs (tenant_id, replay_of)
-    WHERE replay_of IS NOT NULL AND status IN ('pending', 'running', 'succeeded');
-
 -- 收件箱按消费者与事件标识去重，兼容平台事件。
 CREATE TABLE sys_inbox_events (
     consumer TEXT NOT NULL,

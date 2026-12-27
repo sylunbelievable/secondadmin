@@ -60,9 +60,21 @@ function getCookie(name: string) {
     ?.slice(name.length + 1);
   return value && decodeURIComponent(value);
 }
-function send(original: Request, token: string | null, epoch: number | null) {
+function send(
+  original: Request,
+  token: string | null,
+  epoch: number | null,
+  sessionId: string | null,
+) {
   const request = original.clone();
-  if (token) request.headers.set("Authorization", `Bearer ${token}`);
+  if (token) {
+    request.headers.set("Authorization", `Bearer ${token}`);
+    request.headers.delete("X-Session-ID");
+  } else if (sessionId) {
+    // 浏览器共享 Cookie 场景下显式绑定页面已确认的会话编号，由服务端与 Cookie 主体强比对，
+    // 阻断另一标签页晚到刷新响应覆写 Cookie 后造成的跨租户误提交。
+    request.headers.set("X-Session-ID", sessionId);
+  }
   if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method)) {
     const csrf = getCookie("csrf_token");
     if (csrf) request.headers.set("X-CSRF-Token", csrf);
@@ -153,19 +165,30 @@ export const apiFetch: typeof fetch = async (input, init) => {
   const token = login ? null : bearerToken();
   const started = generation;
   if (!login) checkSession(startEpoch);
-  let response = await send(original, token, login ? null : startEpoch);
+  let response = await send(
+    original,
+    token,
+    login ? null : startEpoch,
+    login ? null : startSessionId,
+  );
   if (!login) checkSession(startEpoch);
   if (response.status === 401 && !login && pathname !== refreshPath) {
     if (!token) {
       if (started === generation)
         await refresh(origin, startEpoch, startSessionId, startTenantId);
       checkSession(startEpoch);
-      response = await send(original, null, startEpoch);
+      response = await send(original, null, startEpoch, startSessionId);
       checkSession(startEpoch);
     }
     if (response.status === 401) expire();
   }
-  if (!response.ok) throw await ApiError.from(response);
+  if (!response.ok) {
+    const apiErr = await ApiError.from(response);
+    if (!login && apiErr.status === 409 && apiErr.code === "SESSION_MISMATCH") {
+      sessionChanged(startEpoch);
+    }
+    throw apiErr;
+  }
   return response;
 };
 client.setConfig({

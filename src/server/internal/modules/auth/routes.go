@@ -71,6 +71,7 @@ func (s *Service) refresh(ctx context.Context, in refreshInput) (Tokens, error) 
 		}
 	}
 	raw := in.Token
+	usedCookie := false
 	if c, err := r.Cookie("refresh_token"); err == nil {
 		if err := csrf(r); err != nil {
 			return Tokens{}, err
@@ -79,10 +80,16 @@ func (s *Service) refresh(ctx context.Context, in refreshInput) (Tokens, error) 
 			return Tokens{}, apperr.Forbidden("")
 		}
 		raw = c.Value
+		usedCookie = true
 	}
 	tid, sid, err := s.locator(raw)
 	if err != nil {
 		return Tokens{}, err
+	}
+	if usedCookie {
+		if err := checkSessionBinding(r, sid); err != nil {
+			return Tokens{}, err
+		}
 	}
 	p, ver, err := s.session(ctx, tid, sid)
 	if err != nil {

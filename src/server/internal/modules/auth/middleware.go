@@ -32,6 +32,19 @@ func csrf(r *http.Request) error {
 	return nil
 }
 
+// checkSessionBinding 在 Cookie 认证请求携带页面已确认的 X-Session-ID 时，强制校验其与当前认证会话一致，
+// 防止另一标签页晚到的刷新响应覆写共享 Cookie 后导致跨租户/跨身份误提交。
+func checkSessionBinding(r *http.Request, sessionID string) error {
+	h := r.Header.Values("X-Session-ID")
+	if len(h) == 0 {
+		return nil
+	}
+	if len(h) != 1 || sessionID == "" || subtle.ConstantTimeCompare([]byte(h[0]), []byte(sessionID)) != 1 {
+		return apperr.Conflict("SESSION_MISMATCH", "session mismatch")
+	}
+	return nil
+}
+
 // 显式认证头优先，任何格式错误均拒绝，禁止回退到浏览器凭证。
 func access(r *http.Request) (string, bool, error) {
 	if h := r.Header.Values("Authorization"); len(h) > 0 {
@@ -59,9 +72,14 @@ func (s *Service) authenticate(r *http.Request, platform bool) (identity, error)
 	if c.Platform != platform {
 		return identity{}, apperr.Forbidden("")
 	}
-	if cookie && r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
-		if err := csrf(r); err != nil {
+	if cookie {
+		if err := checkSessionBinding(r, c.SessionID); err != nil {
 			return identity{}, err
+		}
+		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
+			if err := csrf(r); err != nil {
+				return identity{}, err
+			}
 		}
 	}
 	// 只接受签名声明与服务器会话一致的身份，不读取外部租户请求头。

@@ -59,3 +59,23 @@ func TestTokenBinding(t *testing.T) {
 		t.Fatal("接受了篡改的刷新凭证")
 	}
 }
+
+// TestSessionBindingHeader 验证 Cookie 请求携带 X-Session-ID 时必须与认证主体一致。
+func TestSessionBindingHeader(t *testing.T) {
+	req := httptest.NewRequest("POST", "/api/v1/users", nil)
+	if err := checkSessionBinding(req, "sid-a"); err != nil {
+		t.Fatalf("未携带 X-Session-ID 时应兼容放行: %v", err)
+	}
+	req.Header.Set("X-Session-ID", "sid-a")
+	if err := checkSessionBinding(req, "sid-a"); err != nil {
+		t.Fatalf("一致的 X-Session-ID 应通过: %v", err)
+	}
+	req.Header.Set("X-Session-ID", "sid-b")
+	if err := checkSessionBinding(req, "sid-a"); err == nil {
+		t.Fatal("不一致的 X-Session-ID（跨标签 Cookie 覆写竞态）未被拦截")
+	}
+	req.Header.Add("X-Session-ID", "sid-a")
+	if err := checkSessionBinding(req, "sid-a"); err == nil {
+		t.Fatal("重复 X-Session-ID 请求头未被拦截")
+	}
+}
