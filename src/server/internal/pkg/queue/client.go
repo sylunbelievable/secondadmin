@@ -63,6 +63,7 @@ func Connect(ctx context.Context, cfg config.NATS, log *zap.Logger) (*Client, er
 func (c *Client) EnsureTopology(ctx context.Context) error {
 	for _, s := range []jetstream.StreamConfig{
 		{Name: "JOBS", Subjects: []string{"jobs.>"}, Retention: jetstream.WorkQueuePolicy, Discard: jetstream.DiscardNew, MaxAge: c.cfg.StreamMaxAge, AllowMsgSchedules: true, AllowMsgTTL: true},
+		{Name: "ADVISORIES", Subjects: []string{advisorySubject}, Retention: jetstream.LimitsPolicy, MaxAge: max(7*24*time.Hour, c.cfg.StreamMaxAge)},
 		{Name: "EVENTS", Subjects: []string{"events.>"}, Retention: jetstream.LimitsPolicy, MaxAge: c.cfg.StreamMaxAge},
 		{Name: "DLQ", Subjects: []string{"dlq.>"}, Retention: jetstream.LimitsPolicy, MaxAge: max(30*24*time.Hour, c.cfg.StreamMaxAge)},
 	} {

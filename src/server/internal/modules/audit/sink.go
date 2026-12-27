@@ -91,9 +91,13 @@ func (s *OperationLogSink) persist(r Record) error {
 	if r.Path == "" {
 		r.Path = r.Route
 	}
+	id, err := s.store.IDs.NextID()
+	if err != nil {
+		return err
+	}
 	return s.store.Tenant(ctx, func(tx *gorm.DB, tid uint64) error {
 		values := map[string]any{
-			"id": s.store.IDs.Next(), "tenant_id": tid, "username": r.Username, "method": r.Method,
+			"id": id, "tenant_id": tid, "username": r.Username, "method": r.Method,
 			"path": r.Path, "route_pattern": r.Route, "status_code": r.Status, "duration_ms": r.Duration.Milliseconds(),
 			"request_id": r.RequestID, "client_ip": r.ClientIP, "created_at": r.CreatedAt,
 			"detail": gorm.Expr("jsonb_build_object('engine',?::text,'bytes',?::bigint)", r.Engine, r.Bytes),

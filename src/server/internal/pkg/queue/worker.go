@@ -85,11 +85,10 @@ func (w *Worker) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sub, err := w.c.nc.QueueSubscribeSync(advisorySubject, "jobs-archive")
+	sub, err := w.c.js.CreateOrUpdateConsumer(ctx, "ADVISORIES", jetstream.ConsumerConfig{Durable: "jobs-archive", FilterSubject: advisorySubject, AckPolicy: jetstream.AckExplicitPolicy})
 	if err != nil {
 		return err
 	}
-	defer sub.Unsubscribe()
 	wg.Go(func() { w.advisories(ctx, sub, stream) })
 	for kind, handler := range w.handlers {
 		consumer, err := stream.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
@@ -170,21 +169,39 @@ func (w *Worker) execute(ctx context.Context, msg jetstream.Msg, m *JobMeta, han
 		return PermanentError(db.ErrTenantRequired)
 	}
 	m.TenantID = tenant
-	if raw := h.Get(HeaderJobID); raw != "" {
-		id, err := uuid.Parse(raw)
-		if err != nil || id == uuid.Nil {
+	if values := h.Values(HeaderJobID); len(values) > 0 {
+		id, err := uuid.Parse(values[0])
+		if len(values) != 1 || err != nil || id == uuid.Nil {
 			return PermanentError(errors.New("invalid job id"))
 		}
 		m.JobID = id
-		var persisted uint64
-		result := w.db.WithContext(ctx).Raw("SELECT tenant_id FROM sys_async_jobs WHERE id=?", id).Scan(&persisted)
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected > 0 && persisted != tenant {
-			return PermanentError(db.ErrTenantMismatch)
+		if err := w.jobTx(ctx, tenant, func(tx *gorm.DB) error {
+			var found int
+			result := tx.Raw("SELECT 1 FROM sys_async_jobs WHERE tenant_id=? AND id=?", tenant, id).Scan(&found)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected != 1 {
+				return PermanentError(errJobNotFound)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	ctx = logger.WithRequestID(WithTraceID(ctx, m.TraceID), m.RequestID)
 	return handler(db.WithTenant(logger.WithTenantID(ctx, tenant), tenant), *m, msg.Data())
+}
+
+var errJobNotFound = errors.New("job not found for tenant")
+
+// jobTx 将租户绑定限制在当前事务，避免连接复用时泄漏。
+func (w *Worker) jobTx(ctx context.Context, tenant uint64, fn func(*gorm.DB) error) error {
+	ctx = db.WithTenant(ctx, tenant)
+	return w.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := db.SetTxTenantRLS(ctx, tx, tenant); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
 }

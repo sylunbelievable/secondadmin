@@ -56,7 +56,14 @@ func container(t *testing.T, port string, args ...string) (string, string) {
 const schema = `
 CREATE TABLE sys_outbox_events(id UUID PRIMARY KEY, tenant_id BIGINT NULL, subject TEXT NOT NULL, payload JSONB NOT NULL, headers JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), available_at TIMESTAMPTZ NOT NULL DEFAULT now(), attempts INT NOT NULL DEFAULT 0, lease_id UUID, lease_until TIMESTAMPTZ, published_at TIMESTAMPTZ, last_error TEXT NOT NULL DEFAULT '');
 CREATE TABLE sys_async_jobs(id UUID PRIMARY KEY, tenant_id BIGINT NOT NULL, kind TEXT NOT NULL, idem_key TEXT NOT NULL, status TEXT NOT NULL, payload JSONB NOT NULL DEFAULT '{}'::jsonb, attempts INT NOT NULL DEFAULT 0, stream_seq BIGINT NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', replay_of UUID NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(tenant_id, kind, idem_key));
-CREATE TABLE sys_inbox_events(consumer TEXT NOT NULL, event_id UUID NOT NULL, tenant_id BIGINT NULL, processed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(consumer, event_id))`
+CREATE TABLE sys_inbox_events(consumer TEXT NOT NULL, event_id UUID NOT NULL, tenant_id BIGINT NULL, processed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(consumer, event_id));
+ALTER TABLE sys_async_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sys_async_jobs FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON sys_async_jobs
+ USING (tenant_id = NULLIF(current_setting('app.tenant_id',true),'')::bigint);
+CREATE ROLE queue_worker LOGIN PASSWORD 'worker';
+GRANT SELECT, UPDATE ON sys_async_jobs TO queue_worker;
+GRANT INSERT ON sys_outbox_events TO queue_worker;`
 
 func TestIntegration(t *testing.T) {
 	if os.Getenv("QUEUE_DOCKER_TEST") != "1" {
@@ -72,6 +79,11 @@ func TestIntegration(t *testing.T) {
 	defer pool.Close()
 	eventually(t, func() bool { return pool.Ping() == nil })
 	must(t, sql.Exec(schema).Error)
+	workerDB, err := gorm.Open(postgres.Open("postgres://queue_worker:worker@"+pg+"/postgres?sslmode=disable"), &gorm.Config{})
+	must(t, err)
+	workerPool, err := workerDB.DB()
+	must(t, err)
+	defer workerPool.Close()
 	cfg := config.NATS{URL: "nats://" + addr, StreamReplicas: 1, StreamMaxAge: time.Hour, AckWait: 450 * time.Millisecond, MaxDeliver: 2, OutboxBatchSize: 8, OutboxLeaseTTL: time.Second, OutboxPollInterval: 100 * time.Millisecond}
 	c, err := Connect(ctx, cfg, zap.NewExample())
 	must(t, err)
@@ -85,13 +97,18 @@ func TestIntegration(t *testing.T) {
 	must(t, err)
 	events, err := c.js.Stream(ctx, "EVENTS")
 	must(t, err)
+	advisories, err := c.js.Stream(ctx, "ADVISORIES")
+	must(t, err)
 	tenant := uint64(12)
 	t.Run("TopologyAndSchedule", func(t *testing.T) {
-		for _, s := range []jetstream.Stream{jobs, dlq, events} {
+		for _, s := range []jetstream.Stream{jobs, dlq, events, advisories} {
 			info, err := s.Info(ctx)
 			must(t, err)
 			conf := info.Config
 			if conf.Storage != jetstream.FileStorage || conf.Replicas != 1 {
+				t.Fatal(conf)
+			}
+			if conf.Name == "ADVISORIES" && conf.MaxAge != 7*24*time.Hour {
 				t.Fatal(conf)
 			}
 			if conf.Name == "JOBS" {
@@ -174,11 +191,64 @@ func TestIntegration(t *testing.T) {
 			must(t, err)
 		}
 	})
-	t.Run("Workers", func(t *testing.T) { testWorkers(t, c, sql, jobs, dlq, relay) })
+	t.Run("OfflineCrashAdvisory", func(t *testing.T) {
+		consumer, err := jobs.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{Durable: "crash", FilterSubject: "jobs.ready.crash", AckPolicy: jetstream.AckExplicitPolicy, AckWait: c.cfg.AckWait, MaxDeliver: 1})
+		must(t, err)
+		must(t, c.Publish(ctx, Envelope{Subject: "jobs.ready.crash", TenantID: &tenant, Payload: []byte("42")}))
+		msg, err := consumer.Next(jetstream.FetchMaxWait(time.Second))
+		must(t, err)
+		md, err := msg.Metadata()
+		must(t, err)
+		// 模拟收到任务后进程崩溃，下一次拉取触发超限通知。
+		_, _ = consumer.Next(jetstream.FetchMaxWait(time.Second))
+		eventually(t, func() bool {
+			_, err := advisories.GetLastMsgForSubject(ctx, "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.JOBS.crash")
+			return err == nil
+		})
+		if _, err := dlq.GetLastMsgForSubject(ctx, "dlq.advisory.crash"); !errors.Is(err, jetstream.ErrMsgNotFound) {
+			t.Fatal(err)
+		}
+		// 暂时拒收死信，确认归档失败后通知重投且原件仍在。
+		info, err := dlq.Info(ctx)
+		must(t, err)
+		limited := info.Config
+		limited.MaxMsgSize = 1
+		_, err = c.js.UpdateStream(ctx, limited)
+		must(t, err)
+		runCtx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- NewWorker(c, workerDB).Run(runCtx) }()
+		defer func() { stop(); must(t, <-done) }()
+		eventually(t, func() bool {
+			archive, err := advisories.Consumer(ctx, "jobs-archive")
+			if err != nil {
+				return false
+			}
+			state, err := archive.Info(ctx)
+			return err == nil && state.Delivered.Consumer >= 2 && state.NumAckPending == 1
+		})
+		_, err = jobs.GetMsg(ctx, md.Sequence.Stream)
+		must(t, err)
+		_, err = c.js.UpdateStream(ctx, info.Config)
+		must(t, err)
+		archive, err := advisories.Consumer(ctx, "jobs-archive")
+		must(t, err)
+		eventually(t, func() bool {
+			state, err := archive.Info(ctx)
+			must(t, err)
+			if state.NumAckPending != 0 || state.AckFloor.Stream == 0 {
+				return false
+			}
+			_, err = dlq.GetLastMsgForSubject(ctx, "dlq.advisory.crash")
+			_, originalErr := jobs.GetMsg(ctx, md.Sequence.Stream)
+			return err == nil && errors.Is(originalErr, jetstream.ErrMsgNotFound)
+		})
+	})
+	t.Run("Workers", func(t *testing.T) { testWorkers(t, c, sql, workerDB, jobs, dlq, relay) })
 	t.Run("ShutdownWaitsForHandler", func(t *testing.T) {
 		runCtx, stop := context.WithCancel(ctx)
 		defer stop()
-		w := NewWorker(c, sql)
+		w := NewWorker(c, workerDB)
 		started := make(chan struct{})
 		release := make(chan struct{})
 		must(t, Register(w, "shutdown", func(_ context.Context, _ JobMeta, _ int) error {
@@ -211,12 +281,12 @@ func TestIntegration(t *testing.T) {
 	})
 }
 
-func testWorkers(t *testing.T, c *Client, sql *gorm.DB, jobs, dlq jetstream.Stream, relay *OutboxRelay) {
+func testWorkers(t *testing.T, c *Client, sql, workerDB *gorm.DB, jobs, dlq jetstream.Stream, relay *OutboxRelay) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var slow, permanentCalls, retries atomic.Int32
 	done := make(chan error, 2)
 	for range 2 {
-		w := NewWorker(c, sql)
+		w := NewWorker(c, workerDB)
 		must(t, Register(w, "slow", func(_ context.Context, m JobMeta, p int) error {
 			slow.Add(1)
 			time.Sleep(3 * c.cfg.AckWait)
@@ -254,19 +324,28 @@ func testWorkers(t *testing.T, c *Client, sql *gorm.DB, jobs, dlq jetstream.Stre
 		must(t, sql.Exec("INSERT INTO sys_async_jobs(id,tenant_id,kind,idem_key,status) VALUES(?,?,?,'key','queued')", id, owner, kind).Error)
 		send(kind, id)
 	}
-	t.Run("HeartbeatPermanentExhaustedTenant", func(t *testing.T) {
+	send("bad", uuid.New())
+	t.Run("ForceRLSRejectsMissingAndCrossTenant", func(t *testing.T) {
 		eventually(t, func() bool {
 			n, err := relay.PendingCount(ctx)
 			must(t, err)
 			info, err := jobs.Info(ctx)
 			must(t, err)
-			return n == 3 && info.State.Msgs == 1
+			return n == 4 && info.State.Msgs == 1
 		})
 		if slow.Load() != 1 || permanentCalls.Load() != 1 || retries.Load() != 2 {
 			t.Fatal(slow.Load(), permanentCalls.Load(), retries.Load())
 		}
 		var count int
 		must(t, sql.Raw("SELECT count(*) FROM sys_async_jobs WHERE status='dead_letter' AND tenant_id=12 AND stream_seq>0 AND last_error<>''").Scan(&count).Error)
+		if count != 2 {
+			t.Fatal(count)
+		}
+		must(t, sql.Raw("SELECT count(*) FROM sys_async_jobs WHERE tenant_id=13 AND status='queued' AND attempts=0").Scan(&count).Error)
+		if count != 1 {
+			t.Fatal(count)
+		}
+		must(t, sql.Raw("SELECT count(*) FROM sys_outbox_events WHERE payload->>'error'=? AND payload->'meta'->>'NumDelivered'='1'", errJobNotFound.Error()).Scan(&count).Error)
 		if count != 2 {
 			t.Fatal(count)
 		}
@@ -284,21 +363,5 @@ func testWorkers(t *testing.T, c *Client, sql *gorm.DB, jobs, dlq jetstream.Stre
 			_, err := dlq.GetLastMsgForSubject(ctx, "dlq.jobs."+kind)
 			must(t, err)
 		}
-	})
-	t.Run("CrashAdvisory", func(t *testing.T) {
-		consumer, err := jobs.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{Durable: "crash", FilterSubject: "jobs.ready.crash", AckPolicy: jetstream.AckExplicitPolicy, AckWait: c.cfg.AckWait, MaxDeliver: 1})
-		must(t, err)
-		send("crash", uuid.New())
-		msg, err := consumer.Next(jetstream.FetchMaxWait(time.Second))
-		must(t, err)
-		md, err := msg.Metadata()
-		must(t, err)
-		// 模拟收到任务后进程崩溃，下一次拉取触发超限通知。
-		_, _ = consumer.Next(jetstream.FetchMaxWait(time.Second))
-		eventually(t, func() bool {
-			_, err := dlq.GetLastMsgForSubject(ctx, "dlq.advisory.crash")
-			_, originalErr := jobs.GetMsg(ctx, md.Sequence.Stream)
-			return err == nil && errors.Is(originalErr, jetstream.ErrMsgNotFound)
-		})
 	})
 }
