@@ -252,6 +252,41 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("重投幂等归档失败: %v", err)
 		}
 	})
+	t.Run("SuccessBeforeAck", func(t *testing.T) {
+		id := uuid.New()
+		must(t, sql.Exec("INSERT INTO sys_async_jobs(id,tenant_id,kind,idem_key,status,last_error) VALUES(?,?,'success','key','pending','旧错误')", id, tenant).Error)
+		consumer, err := jobs.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{Durable: "success", FilterSubject: "jobs.ready.success", AckPolicy: jetstream.AckExplicitPolicy})
+		must(t, err)
+		must(t, c.Publish(ctx, Envelope{Subject: "jobs.ready.success", TenantID: &tenant, Headers: map[string]string{HeaderJobID: id.String()}, Payload: []byte("42")}))
+		msg, err := consumer.Next(jetstream.FetchMaxWait(time.Second))
+		must(t, err)
+		// 第一次提交成功状态时模拟数据库拒写，必须延迟重投。
+		must(t, sql.Exec("ALTER TABLE sys_async_jobs ADD CONSTRAINT reject_success CHECK (status <> 'succeeded')").Error)
+		w := NewWorker(c, workerDB)
+		must(t, w.process(ctx, msg, "success", func(context.Context, JobMeta, []byte) error { return nil }))
+		must(t, sql.Exec("ALTER TABLE sys_async_jobs DROP CONSTRAINT reject_success").Error)
+		msg, err = consumer.Next(jetstream.FetchMaxWait(5 * time.Second))
+		must(t, err)
+		md, err := msg.Metadata()
+		must(t, err)
+		if md.NumDelivered != 2 {
+			t.Fatal(md.NumDelivered)
+		}
+		verify := func(status string) {
+			t.Helper()
+			var ok bool
+			must(t, sql.Raw(`SELECT status=? AND attempts=? AND stream_seq=? AND (status!='succeeded' OR last_error='') FROM sys_async_jobs WHERE id=?`, status, md.NumDelivered, md.Sequence.Stream, id).Row().Scan(&ok))
+			if !ok {
+				t.Fatal(status)
+			}
+		}
+		acked := false
+		wrapped := checkedAck{Msg: msg, before: func() { verify("succeeded"); acked = true }}
+		must(t, w.process(ctx, wrapped, "success", func(context.Context, JobMeta, []byte) error { verify("running"); return nil }))
+		if !acked {
+			t.Fatal("未确认成功任务")
+		}
+	})
 	t.Run("Workers", func(t *testing.T) { testWorkers(t, c, sql, workerDB, jobs, dlq, relay) })
 	t.Run("ShutdownWaitsForHandler", func(t *testing.T) {
 		runCtx, stop := context.WithCancel(ctx)
@@ -382,3 +417,13 @@ type stubAdvisoryMsg struct {
 
 func (s *stubAdvisoryMsg) Subject() string { return s.subject }
 func (s *stubAdvisoryMsg) Data() []byte    { return s.data }
+
+type checkedAck struct {
+	jetstream.Msg
+	before func()
+}
+
+func (m checkedAck) Ack() error {
+	m.before()
+	return m.Msg.Ack()
+}

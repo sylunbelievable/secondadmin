@@ -301,3 +301,26 @@ func transfer(t *testing.T, u storage.SignedURL, data string) string {
 	}
 	return string(body)
 }
+
+func TestNoStorage(t *testing.T) {
+	for _, engine := range []string{config.EngineGin, config.EngineIris14} {
+		r := httpapi.NewRegistry()
+		r.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{func(h http.Handler) http.Handler { return h }}
+		check(t, Register(r, nil, nil, nil, config.Storage{}))
+		build, err := httpapi.SelectEngine(engine)
+		check(t, err)
+		h, err := build(r.Routes())
+		check(t, err)
+		for _, tc := range []struct{ method, path, body string }{
+			{"POST", "/init-upload", `{"originalName":"a.txt","expectedSize":1,"mimeType":"text/plain"}`},
+			{"POST", "/1/complete-upload", ""},
+			{"GET", "/1/download-url", ""},
+		} {
+			res := httptest.NewRecorder()
+			h.ServeHTTP(res, httptest.NewRequest(tc.method, "/api/v1/files"+tc.path, strings.NewReader(tc.body)))
+			if res.Code != 503 || !strings.Contains(res.Body.String(), "SERVICE_UNAVAILABLE") {
+				t.Fatal(engine, tc.path, res.Code, res.Body)
+			}
+		}
+	}
+}

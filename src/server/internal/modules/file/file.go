@@ -103,6 +103,9 @@ func (s service) list(ctx context.Context, in filter) (out system.Page[FileItem]
 }
 
 func (s service) download(ctx context.Context, k system.Key) (out storage.SignedURL, err error) {
+	if s.provider == nil {
+		return out, apperr.ServiceUnavailable("对象存储未配置", nil)
+	}
 	err = s.tenant(ctx, func(tx *gorm.DB, p auth.Principal) error {
 		var f record
 		if err := files(tx).Where("id=? AND status='ready'", k.ID).Take(&f).Error; err != nil {

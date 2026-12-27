@@ -11,6 +11,7 @@ import (
 
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
@@ -86,6 +87,9 @@ func RegisterGCHandler(w *queue.Worker, provider storage.Provider, d *db.DB) err
 
 func gcHandler(provider storage.Provider, d *db.DB) queue.JobHandler[gcPayload] {
 	return func(ctx context.Context, m queue.JobMeta, j gcPayload) error {
+		if provider == nil {
+			return apperr.ServiceUnavailable("对象存储未配置", nil)
+		}
 		invalid := queue.PermanentError(errors.New("回收任务与文件不匹配"))
 		if j.TenantID == 0 || m.TenantID != j.TenantID || j.Bucket != provider.Bucket() {
 			return invalid
@@ -111,11 +115,15 @@ func gcHandler(provider storage.Provider, d *db.DB) queue.JobHandler[gcPayload] 
 			return err
 		}
 		// 对象不存在即已达成目标，部分成功后的重投不会再次扣减配额。
-		for _, r := range []storage.Ref{{Bucket: j.Bucket, Key: j.ObjectKey, VersionID: j.VersionID}, {Bucket: j.Bucket, Key: j.TempKey}} {
-			if r.Key != "" {
-				if err = provider.Delete(ctx, r); err != nil && !errors.Is(err, storage.ErrNotFound) {
-					return err
-				}
+		if j.ObjectKey != "" {
+			err = provider.Delete(ctx, storage.Ref{Bucket: j.Bucket, Key: j.ObjectKey, VersionID: j.VersionID})
+			if err != nil && !errors.Is(err, storage.ErrNotFound) {
+				return err
+			}
+		}
+		if j.TempKey != "" {
+			if err = provider.DeleteAllVersions(ctx, j.Bucket, j.TempKey); err != nil && !errors.Is(err, storage.ErrNotFound) {
+				return err
 			}
 		}
 		return nil
@@ -127,6 +135,9 @@ func gcHandler(provider storage.Provider, d *db.DB) queue.JobHandler[gcPayload] 
 func SweepExpiredPending(ctx context.Context, d *db.DB, provider storage.Provider, limit int) (int, error) {
 	if limit <= 0 {
 		return 0, nil
+	}
+	if provider == nil {
+		return 0, apperr.ServiceUnavailable("对象存储未配置", nil)
 	}
 	var tenants []uint64
 	if tid, ok := db.TenantFromContext(ctx); ok {
@@ -160,7 +171,7 @@ func SweepExpiredPending(ctx context.Context, d *db.DB, provider storage.Provide
 			return count, err
 		}
 		for _, f := range expired {
-			_ = provider.Delete(ctx, storage.Ref{Bucket: f.Bucket, Key: f.TempKey})
+			_ = provider.DeleteAllVersions(ctx, f.Bucket, f.TempKey)
 		}
 		count += len(expired)
 		if count == limit {

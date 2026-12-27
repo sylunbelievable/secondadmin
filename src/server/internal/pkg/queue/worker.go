@@ -134,7 +134,7 @@ func (w *Worker) process(ctx context.Context, msg jetstream.Msg, kind string, ha
 	if err == nil {
 		return msg.Ack()
 	}
-	if !errors.As(err, new(permanent)) && m.NumDelivered < uint64(w.c.cfg.MaxDeliver) {
+	if errors.Is(err, errJobCommit) || !errors.As(err, new(permanent)) && m.NumDelivered < uint64(w.c.cfg.MaxDeliver) {
 		return msg.NakWithDelay(backoffWithJitter(m.NumDelivered))
 	}
 	if err = w.deadLetter(ctx, m, msg, err); err != nil {
@@ -144,7 +144,7 @@ func (w *Worker) process(ctx context.Context, msg jetstream.Msg, kind string, ha
 }
 
 func (w *Worker) execute(ctx context.Context, msg jetstream.Msg, m *JobMeta, handler JobHandler[[]byte]) error {
-	// 从查库开始续期，处理函数返回即停止，并等待最后一次续期完成。
+	// 从查库到提交成功状态持续续期，确认消息前等待最后一次续期完成。
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -175,24 +175,39 @@ func (w *Worker) execute(ctx context.Context, msg jetstream.Msg, m *JobMeta, han
 			return PermanentError(errors.New("invalid job id"))
 		}
 		m.JobID = id
-		if err := w.jobTx(ctx, tenant, func(tx *gorm.DB) error {
-			var found int
-			result := tx.Raw("SELECT 1 FROM sys_async_jobs WHERE tenant_id=? AND id=?", tenant, id).Scan(&found)
-			if result.Error != nil {
-				return result.Error
-			}
-			if result.RowsAffected != 1 {
-				return PermanentError(errJobNotFound)
-			}
-			return nil
-		}); err != nil {
+		if err := w.updateJob(ctx, *m, "running"); err != nil {
 			return err
 		}
 	}
 	ctx = logger.WithRequestID(WithTraceID(ctx, m.TraceID), m.RequestID)
-	return handler(db.WithTenant(logger.WithTenantID(ctx, tenant), tenant), *m, msg.Data())
+	if err := handler(db.WithTenant(logger.WithTenantID(ctx, tenant), tenant), *m, msg.Data()); err != nil {
+		return err
+	}
+	if m.JobID != uuid.Nil {
+		if err := w.updateJob(ctx, *m, "succeeded"); err != nil {
+			w.c.log.Error("任务成功状态写入失败", zap.Error(err))
+			return errors.Join(errJobCommit, err)
+		}
+	}
+	return nil
 }
 
+func (w *Worker) updateJob(ctx context.Context, m JobMeta, status string) error {
+	return w.jobTx(ctx, m.TenantID, func(tx *gorm.DB) error {
+		result := tx.Exec(`UPDATE sys_async_jobs SET status=?,attempts=?,stream_seq=?,
+ last_error=CASE WHEN ?='succeeded' THEN '' ELSE last_error END,updated_at=now()
+ WHERE tenant_id=? AND id=?`, status, m.NumDelivered, m.StreamSeq, status, m.TenantID, m.JobID)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return PermanentError(errJobNotFound)
+		}
+		return nil
+	})
+}
+
+var errJobCommit = errors.New("任务成功状态写入失败")
 var errJobNotFound = errors.New("job not found for tenant")
 
 // jobTx 将租户绑定限制在当前事务，避免连接复用时泄漏。

@@ -43,6 +43,7 @@ type Provider interface {
 	Put(context.Context, string, io.Reader, Meta) (Meta, error)
 	Get(context.Context, Ref) (io.ReadCloser, error)
 	Delete(context.Context, Ref) error
+	DeleteAllVersions(context.Context, string, string) error
 	Head(context.Context, Ref) (Meta, error)
 	Copy(context.Context, Ref, string, string) (Meta, error)
 	PresignPut(context.Context, string, PresignOptions) (SignedURL, error)

@@ -205,3 +205,75 @@ func (p *S3Provider) PresignGet(ctx context.Context, r Ref, opt PresignOptions) 
 	o, err := p.sign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &r.Bucket, Key: &r.Key, VersionId: optional(r.VersionID), ResponseContentDisposition: optional(opt.ContentDisposition)}, func(o *s3.PresignOptions) { o.Expires = opt.Expires })
 	return signed(o, expires, err)
 }
+
+// DeleteAllVersions 只清理精确匹配的键，不删除同前缀的其他对象。
+func (p *S3Provider) DeleteAllVersions(ctx context.Context, bucket, key string) error {
+	in := &s3.ListObjectVersionsInput{Bucket: &bucket, Prefix: &key}
+	remove := func(k, id *string) error {
+		if aws.ToString(k) != key {
+			return nil
+		}
+		if aws.ToString(id) == "" {
+			return errors.New("对象版本编号为空")
+		}
+		return p.Delete(ctx, Ref{Bucket: bucket, Key: key, VersionID: *id})
+	}
+	for {
+		page, err := p.client.ListObjectVersions(ctx, in)
+		if err != nil {
+			var api smithy.APIError
+			var status interface{ HTTPStatusCode() int }
+			if errors.As(err, &status) && status.HTTPStatusCode() == 501 ||
+				errors.As(err, &api) && (api.ErrorCode() == "NotImplemented" || api.ErrorCode() == "UnsupportedOperation" || api.ErrorCode() == "NotSupported") {
+				return p.Delete(ctx, Ref{Bucket: bucket, Key: key})
+			}
+			return err
+		}
+		for _, v := range page.Versions {
+			if err := remove(v.Key, v.VersionId); err != nil {
+				return err
+			}
+		}
+		for _, v := range page.DeleteMarkers {
+			if err := remove(v.Key, v.VersionId); err != nil {
+				return err
+			}
+		}
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if page.NextKeyMarker == nil || aws.ToString(page.NextKeyMarker) == aws.ToString(in.KeyMarker) && aws.ToString(page.NextVersionIdMarker) == aws.ToString(in.VersionIdMarker) {
+			return errors.New("对象版本分页标记无效")
+		}
+		in.KeyMarker, in.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
+	}
+}
+
+// EnsureTmpLifecycle 保留其他规则，分开配置过期天数和删除标记清理。
+func (p *S3Provider) EnsureTmpLifecycle(ctx context.Context, expireDays int32) error {
+	if expireDays <= 0 {
+		return errors.New("临时对象过期天数必须为正数")
+	}
+	const current = "secondadmin-tmp-expiration"
+	const markers = "secondadmin-tmp-markers"
+	filter := &types.LifecycleRuleFilter{Prefix: aws.String("tmp/")}
+	rules := []types.LifecycleRule{
+		{ID: aws.String(current), Status: types.ExpirationStatusEnabled, Filter: filter, Expiration: &types.LifecycleExpiration{Days: &expireDays}, NoncurrentVersionExpiration: &types.NoncurrentVersionExpiration{NoncurrentDays: &expireDays}},
+		{ID: aws.String(markers), Status: types.ExpirationStatusEnabled, Filter: filter, Expiration: &types.LifecycleExpiration{ExpiredObjectDeleteMarker: aws.Bool(true)}},
+	}
+	existing, err := p.client.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: &p.bucket})
+	if err != nil {
+		var api smithy.APIError
+		if !errors.As(err, &api) || api.ErrorCode() != "NoSuchLifecycleConfiguration" {
+			return err
+		}
+	} else {
+		for _, rule := range existing.Rules {
+			if id := aws.ToString(rule.ID); id != current && id != markers {
+				rules = append(rules, rule)
+			}
+		}
+	}
+	_, err = p.client.PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConfigurationInput{Bucket: &p.bucket, LifecycleConfiguration: &types.BucketLifecycleConfiguration{Rules: rules}})
+	return err
+}

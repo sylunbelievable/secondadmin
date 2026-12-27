@@ -119,6 +119,14 @@ func (s service) replay(ctx context.Context, in key) (out JobItem, err error) {
 		if src.Status != "failed" && src.Status != "dead_letter" {
 			return apperr.Conflict("CONFLICT", "仅失败或死信任务可以重放")
 		}
+		var active int64
+		if err := system.Table(tx, table).Where("replay_of = ? AND status IN ('pending','running','succeeded')", src.ID).Count(&active).Error; err != nil {
+			return err
+		}
+		if active != 0 {
+			return apperr.Conflict("CONFLICT", "已有在途或成功的重放任务")
+		}
+		// 并发插入触发唯一约束时，租户事务统一将 23505 映射为冲突。
 		base := src.IdemKey
 		if src.ReplayOf != nil {
 			// 只移除本次执行生成的后缀，保留业务键自身的分隔符。

@@ -46,6 +46,9 @@ func safeExt(name string) string {
 }
 
 func (s service) initUpload(ctx context.Context, in initInput) (out initResult, err error) {
+	if s.provider == nil {
+		return out, apperr.ServiceUnavailable("对象存储未配置", nil)
+	}
 	in.OriginalName = strings.TrimSpace(in.OriginalName)
 	in.ChecksumSHA256 = strings.ToLower(in.ChecksumSHA256)
 	in.MIMEType = strings.ToLower(strings.TrimSpace(in.MIMEType))
@@ -82,6 +85,9 @@ VALUES(?,?,?,NULLIF(?,''),?,?,?,?,?,?,?,?,'pending',?)`, id, p.TenantID, p.UserI
 }
 
 func (s service) complete(ctx context.Context, k system.Key) (out FileItem, err error) {
+	if s.provider == nil {
+		return out, apperr.ServiceUnavailable("对象存储未配置", nil)
+	}
 	var temp storage.Ref
 	err = s.tenant(ctx, func(tx *gorm.DB, p auth.Principal) error {
 		var f record
@@ -161,7 +167,7 @@ WHERE id=? AND tenant_id=? AND owner_id=? AND status='pending' AND expires_at>cl
 	if err == nil {
 		cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		_ = s.provider.Delete(cleanup, temp)
+		_ = s.provider.DeleteAllVersions(cleanup, temp.Bucket, temp.Key)
 	}
 	return
 }

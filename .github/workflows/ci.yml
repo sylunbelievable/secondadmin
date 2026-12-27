@@ -93,7 +93,26 @@ jobs:
       - name: Integration tests
         env:
           TEST_PG_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/secondadmin?sslmode=disable
-        run: go test -race -v ./internal/pkg/db/... ./internal/pkg/vector/...
+          QUEUE_DOCKER_TEST: '1'
+          TEST_FILE_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/files?sslmode=disable
+          TEST_FILE_DSN: postgres://file_app:test@127.0.0.1:5432/files?sslmode=disable
+          TEST_FILE_ENDPOINT: http://127.0.0.1:9000
+          TEST_FILE_NATS: nats://127.0.0.1:4222
+          TEST_NATS_URL: nats://127.0.0.1:4222
+        run: |
+          psql "$TEST_PG_ADMIN_DSN" -c 'CREATE DATABASE files'
+          psql "$TEST_FILE_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "
+            CREATE ROLE file_app LOGIN PASSWORD 'test';
+            ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO file_app"
+          trap 'docker rm -fv file-storage file-nats' EXIT
+          docker run -d --name file-nats -p 127.0.0.1:4222:4222 nats:2.14-alpine -js
+          docker run -d --name file-storage -p 127.0.0.1:9000:9000 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
+            pgsty/silo:RELEASE.2026-08-06T00-00-00Z server /data
+          curl --retry 10 --retry-connrefused -fsS "$TEST_FILE_ENDPOINT/minio/health/ready"
+          go test -race -v ./internal/pkg/db/... ./internal/pkg/vector/... ./internal/pkg/storage/... \
+            ./internal/pkg/authz/... ./internal/pkg/queue/... ./internal/modules/job/... \
+            ./internal/modules/file/... ./internal/modules/tenant/...
 
   web-check:
     name: Web typecheck (Bun)
@@ -110,6 +129,11 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: 校验生成的接口客户端
+        run: |
+          bun run api:generate && git diff --exit-code src/api/generated
+          test -z "$(git ls-files --others --exclude-standard src/api/generated)"
 
       - name: OpenAPI SDK check
         run: bun run api:check

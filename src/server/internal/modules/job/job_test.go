@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
@@ -199,6 +200,21 @@ func TestJobsPostgres(t *testing.T) {
  AND e.headers->>'X-Idem-Key'=$3 AND e.headers->>'Nats-Msg-Id'=e.id::text AND e.headers->>'X-Tenant-ID'=j.tenant_id::text`, item.ID, src, orig.IdemKey).Scan(&count))
 					if count != 1 {
 						t.Fatal("发件箱事件不匹配", item)
+					}
+					request(t, h, tid, "/"+src+"/replay", 409, nil)
+					if round == 1 {
+						_, err := root.Exec(`INSERT INTO sys_async_jobs(id,tenant_id,kind,idem_key,status,replay_of)
+ VALUES(gen_random_uuid(),$1,'export',$2,'pending',$3)`, tid, uuid.NewString(), src)
+						var pg *pgconn.PgError
+						if !errors.As(err, &pg) || pg.Code != "23505" || pg.ConstraintName != "uq_sys_async_jobs_active_replay" {
+							t.Fatal("重复重放未触发唯一约束", err)
+						}
+
+						for _, state := range []string{"running", "succeeded"} {
+							_, err := root.Exec("UPDATE sys_async_jobs SET status=$1 WHERE id=$2", state, item.ID)
+							check(t, err)
+							request(t, h, tid, "/"+src+"/replay", 409, nil)
+						}
 					}
 					if round == 0 {
 						src = item.ID

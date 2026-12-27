@@ -206,8 +206,27 @@ func (s *Service) patch(ctx context.Context, in patchTenantInput) (Tenant, error
 		if in.Plan != nil {
 			t.Plan = strings.TrimSpace(*in.Plan)
 		}
+		// 仅合并上限，数据库直接保留已用量，避免大整数经浮点数转换丢失精度。
 		if in.Quota != nil {
-			t.Quota = in.Quota
+			limits := make(map[string]any)
+			for k, v := range in.Quota {
+				if strings.HasPrefix(k, "max") && len(k) > 3 && k[3] >= 'A' && k[3] <= 'Z' {
+					limits[k] = v
+				}
+			}
+			raw, err := json.Marshal(limits)
+			if err != nil {
+				return err
+			}
+			if err = tx.Table("sys_tenants").Where("id=?", t.ID).UpdateColumn("quota", gorm.Expr("quota || ?::jsonb", string(raw))).Error; err != nil {
+				return err
+			}
+			if t.Quota == nil {
+				t.Quota = map[string]any{}
+			}
+			for k, v := range limits {
+				t.Quota[k] = v
+			}
 		}
 		if in.ExpiresAt == "null" {
 			t.ExpiresAt = nil
@@ -227,7 +246,7 @@ func (s *Service) patch(ctx context.Context, in patchTenantInput) (Tenant, error
 		if t.Name == "" || t.Plan == "" || t.Status != 1 && t.Status != 2 {
 			return apperr.BadRequest("", "invalid tenant")
 		}
-		if err := tx.Table("sys_tenants").Where("id=?", t.ID).Select("Name", "Status", "Plan", "Quota", "ExpiresAt", "PolicyVersion", "UpdatedAt").Updates(&t).Error; err != nil {
+		if err := tx.Table("sys_tenants").Where("id=?", t.ID).Select("Name", "Status", "Plan", "ExpiresAt", "PolicyVersion", "UpdatedAt").Updates(&t).Error; err != nil {
 			return err
 		}
 		if subject != "" && t.Status != 1 {
