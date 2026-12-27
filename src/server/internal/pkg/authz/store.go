@@ -49,7 +49,7 @@ func (s PrimaryDBStore) TenantPolicyVersion(ctx context.Context, id uint64) (int
 	return version, err
 }
 
-// LoadSnapshot 在主库只读可重复读事务内读取三组数据，防止新版本号与旧权限混用。
+// LoadSnapshot 在主库只读可重复读事务内按租户读取授权数据，防止新版本号与旧权限混用。
 func (s PrimaryDBStore) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 	var snap Snapshot
 	err := s.primary(ctx).Transaction(func(tx *gorm.DB) error {
@@ -60,23 +60,44 @@ func (s PrimaryDBStore) LoadSnapshot(ctx context.Context) (Snapshot, error) {
 		if err := tx.Raw("SELECT id, policy_version FROM sys_tenants WHERE status = 1").Scan(&tenants).Error; err != nil {
 			return err
 		}
+		type api struct {
+			ID           uint64
+			Path, Method string
+		}
+		var enabled []api
+		if err := tx.Raw("SELECT id,path,method FROM sys_apis WHERE status = 1").Scan(&enabled).Error; err != nil {
+			return err
+		}
+		apis := make(map[uint64]api, len(enabled))
+		for _, a := range enabled {
+			apis[a.ID] = a
+		}
 		snap.Versions = make(map[uint64]int64, len(tenants))
 		for _, t := range tenants {
 			snap.Versions[t.ID] = t.PolicyVersion
+			if err := db.SetTxTenantRLS(ctx, tx, t.ID); err != nil {
+				return err
+			}
+			var grants []struct{ RoleID, APIID uint64 }
+			if err := tx.Raw(`SELECT ra.role_id, ra.api_id FROM sys_role_apis ra
+ JOIN sys_roles r ON r.tenant_id=ra.tenant_id AND r.id=ra.role_id AND r.status=1
+ WHERE ra.tenant_id=?`, t.ID).Scan(&grants).Error; err != nil {
+				return err
+			}
+			for _, g := range grants {
+				if a, ok := apis[g.APIID]; ok {
+					snap.Policies = append(snap.Policies, Policy{t.ID, g.RoleID, a.Path, a.Method})
+				}
+			}
+			var bindings []Binding
+			if err := tx.Raw(`SELECT ur.tenant_id, ur.user_id, ur.role_id FROM sys_user_roles ur
+ JOIN sys_roles r ON r.tenant_id=ur.tenant_id AND r.id=ur.role_id AND r.status=1
+ WHERE ur.tenant_id=?`, t.ID).Scan(&bindings).Error; err != nil {
+				return err
+			}
+			snap.Bindings = append(snap.Bindings, bindings...)
 		}
-		if err := tx.Raw(`
- SELECT ra.tenant_id, ra.role_id, a.path, a.method
- FROM sys_role_apis ra
- JOIN sys_tenants t ON t.id = ra.tenant_id AND t.status = 1
- JOIN sys_roles r ON r.tenant_id = ra.tenant_id AND r.id = ra.role_id AND r.status = 1
- JOIN sys_apis a ON a.id = ra.api_id AND a.status = 1`).Scan(&snap.Policies).Error; err != nil {
-			return err
-		}
-		return tx.Raw(`
- SELECT ur.tenant_id, ur.user_id, ur.role_id
- FROM sys_user_roles ur
- JOIN sys_tenants t ON t.id = ur.tenant_id AND t.status = 1
- JOIN sys_roles r ON r.tenant_id = ur.tenant_id AND r.id = ur.role_id AND r.status = 1`).Scan(&snap.Bindings).Error
+		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return Snapshot{}, err

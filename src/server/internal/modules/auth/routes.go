@@ -56,8 +56,17 @@ type refreshInput struct {
 
 func (s *Service) refresh(ctx context.Context, in refreshInput) (Tokens, error) {
 	r := exchangeFrom(ctx).request
-	if token, _, err := access(r); err == nil {
-		if c, err := s.verify(token); err == nil && c.Impersonation {
+	explicit := len(r.Header.Values("Authorization")) > 0
+	token, _, err := access(r)
+	if err != nil && explicit {
+		return Tokens{}, apperr.Unauthorized("")
+	}
+	if err == nil {
+		c, err := s.verify(token)
+		if err != nil && explicit {
+			return Tokens{}, apperr.Unauthorized("")
+		}
+		if err == nil && c.Impersonation {
 			return Tokens{}, apperr.Forbidden("")
 		}
 	}

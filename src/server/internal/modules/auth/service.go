@@ -44,13 +44,15 @@ func NewService(cfg config.Auth, d *db.DB, r redis.UniversalClient, ids *idgen.G
 func normalize(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
 
 type tenantSummary struct {
-	ID        uint64     `json:"id,string"`
-	Code      string     `json:"code"`
-	Name      string     `json:"name"`
-	Status    int        `json:"status"`
-	ExpiresAt *time.Time `json:"expiresAt"`
+	SessionVersion int64      `json:"-"`
+	ID             uint64     `json:"id,string"`
+	Code           string     `json:"code"`
+	Name           string     `json:"name"`
+	Status         int        `json:"status"`
+	ExpiresAt      *time.Time `json:"expiresAt"`
 }
 type account struct {
+	SessionVersion                      int64
 	ID                                  uint64
 	Username, DisplayName, PasswordHash string
 	PasswordChangedAt                   time.Time
@@ -133,6 +135,14 @@ func authError(err error) error {
 	return err
 }
 
+func (a account) versions(t *tenantSummary) sessionVersions {
+	v := sessionVersions{Version: a.PasswordChangedAt.UnixNano(), UserVersion: a.SessionVersion}
+	if t != nil {
+		v.TenantVersion = t.SessionVersion
+	}
+	return v
+}
+
 func matches(a account, pw string) bool {
 	return len(pw) > 0 && len(pw) <= 72 && bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
 }
@@ -152,7 +162,7 @@ func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Toke
 	var denied bool
 	name := strings.TrimSpace(in.Username)
 	err := s.transaction(ctx, tid, func(tx *gorm.DB) error {
-		a, _, err := lookup(tx, tid, 0, name)
+		a, t, err := lookup(tx, tid, 0, name)
 		if err != nil && apperr.From(err).HTTPStatus != 401 {
 			return err
 		}
@@ -172,11 +182,11 @@ VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, statu
 			return nil
 		}
 		p := Principal{TenantID: tid, UserID: a.ID, Username: a.Username, SessionID: newSID(), IsPlatformAdmin: platform}
-		out, err = s.issue(p, a.PasswordChangedAt.UnixNano())
+		out, err = s.issue(p, a.versions(t))
 		if err != nil {
 			return err
 		}
-		return s.create(ctx, p, a.PasswordChangedAt.UnixNano(), in.DeviceID, out.RefreshToken)
+		return s.create(ctx, p, a.versions(t), in.DeviceID, out.RefreshToken)
 	})
 	if err != nil {
 		return Tokens{}, err
@@ -189,14 +199,14 @@ VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, statu
 }
 
 // 每次访问和刷新均复核主库状态与密码版本，防止 Redis 撤销失败后继续使用旧身份。
-func (s *Service) current(ctx context.Context, p Principal, ver int64) (identity, error) {
+func (s *Service) current(ctx context.Context, p Principal, ver sessionVersions) (identity, error) {
 	me := identity{Principal: p}
 	err := s.transaction(ctx, p.TenantID, func(tx *gorm.DB) error {
 		a, t, err := lookup(tx, p.TenantID, p.UserID, "")
 		if err != nil {
 			return err
 		}
-		if a.PasswordChangedAt.UnixNano() != ver {
+		if a.versions(t) != ver {
 			return apperr.Unauthorized("")
 		}
 		me.DisplayName = a.DisplayName
@@ -234,7 +244,7 @@ func (s *Service) changePassword(ctx context.Context, in passwordInput) error {
 		if err != nil {
 			return err
 		}
-		return tx.Exec("UPDATE sys_users SET password_hash=?,password_changed_at=now(),updated_at=now() WHERE tenant_id=? AND id=?", string(hash), p.TenantID, p.UserID).Error
+		return tx.Exec("UPDATE sys_users SET password_hash=?,session_version=session_version+1,password_changed_at=now(),updated_at=now() WHERE tenant_id=? AND id=?", string(hash), p.TenantID, p.UserID).Error
 	})
 	if err != nil {
 		return err
@@ -268,7 +278,7 @@ func (s *Service) impersonate(ctx context.Context, in impersonationInput) (Token
 		if !matches(a, in.Password) {
 			return apperr.Forbidden("")
 		}
-		u, _, err := lookup(tx, in.TenantID, in.UserID, "")
+		u, t, err := lookup(tx, in.TenantID, in.UserID, "")
 		if err != nil {
 			return err
 		}
@@ -278,11 +288,11 @@ VALUES(?,?,'impersonate',?,?,?,?,?)`, s.ids.Next(), a.ID, in.TenantID, u.ID, rea
 			return err
 		}
 		p := Principal{UserID: u.ID, TenantID: in.TenantID, SessionID: newSID(), Username: u.Username, IsImpersonation: true, ActorPlatformAdminID: a.ID, ImpersonationReason: reason}
-		out, err = s.issue(p, u.PasswordChangedAt.UnixNano())
+		out, err = s.issue(p, u.versions(t))
 		if err != nil {
 			return err
 		}
-		return s.create(ctx, p, u.PasswordChangedAt.UnixNano(), "", "")
+		return s.create(ctx, p, u.versions(t), "", "")
 	})
 	if err != nil {
 		return Tokens{}, err

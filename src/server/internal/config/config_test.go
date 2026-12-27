@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,26 @@ http:
 	cfg, err = LoadFromDir(dir)
 	if err != nil || !cfg.Database.EnableRLS {
 		t.Fatalf("expected DB_ENABLE_RLS=true to load cleanly, got cfg=%+v err=%v", cfg.Database, err)
+	}
+}
+
+func TestProductionJWTSecret(t *testing.T) {
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("DB_WRITE_DSN", "postgres://app@localhost/test")
+	cfg, err := LoadFromDir(writeTempConfig(t, "{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Environment = "prod"
+	cfg.Auth.Cookie.Secure = true
+	cfg.Auth.JWTSecret = strings.Repeat("x", 32)
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"  " + strings.Repeat("x", 31) + "  ", "dev-only-secret-change-in-production-32bytes"} {
+		cfg.Auth.JWTSecret = secret
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "JWT_SECRET") {
+			t.Fatal("弱密钥未被拒绝", err)
+		}
 	}
 }

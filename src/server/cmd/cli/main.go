@@ -42,7 +42,11 @@ func run(ctx context.Context, args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: cli bootstrap")
 		}
-		return bootstrap(ctx, dsn, bootstrapOptionsFromEnv())
+		opt, err := bootstrapOptionsFromEnv()
+		if err != nil {
+			return err
+		}
+		return bootstrap(ctx, dsn, opt)
 	default:
 		return errors.New("usage: cli <migrate up|down|status | bootstrap>")
 	}

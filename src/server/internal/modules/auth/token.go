@@ -15,16 +15,22 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 )
 
+type sessionVersions struct {
+	Version       int64 `json:"ver"`
+	TenantVersion int64 `json:"tver"`
+	UserVersion   int64 `json:"uver"`
+}
+
 type claims struct {
-	TokenID       string `json:"jti"`
-	TenantID      uint64 `json:"tid,string"`
-	UserID        uint64 `json:"sub,string"`
-	SessionID     string `json:"sid"`
-	Version       int64  `json:"ver"`
-	Platform      bool   `json:"padm"`
-	Impersonation bool   `json:"imp"`
-	Expires       int64  `json:"exp"`
-	Issued        int64  `json:"iat"`
+	TokenID   string `json:"jti"`
+	TenantID  uint64 `json:"tid,string"`
+	UserID    uint64 `json:"sub,string"`
+	SessionID string `json:"sid"`
+	sessionVersions
+	Platform      bool  `json:"padm"`
+	Impersonation bool  `json:"imp"`
+	Expires       int64 `json:"exp"`
+	Issued        int64 `json:"iat"`
 }
 
 // Tokens 返回凭证及会话身份，代理令牌不返回刷新凭证。
@@ -44,7 +50,7 @@ func digest(token string) string {
 	return hex.EncodeToString(hash[:])
 }
 
-func (s *Service) issue(p Principal, ver int64) (Tokens, error) {
+func (s *Service) issue(p Principal, ver sessionVersions) (Tokens, error) {
 	if s.cfg.JWTSecret == "" {
 		return Tokens{}, apperr.ServiceUnavailable("", nil)
 	}
@@ -55,7 +61,7 @@ func (s *Service) issue(p Principal, ver int64) (Tokens, error) {
 	now := time.Now()
 	exp := now.Add(ttl).Truncate(time.Second)
 	data, err := jwt.Sign(jwt.HS256, []byte(s.cfg.JWTSecret), claims{
-		TokenID: rand.Text(), TenantID: p.TenantID, UserID: p.UserID, SessionID: p.SessionID, Version: ver,
+		TokenID: rand.Text(), TenantID: p.TenantID, UserID: p.UserID, SessionID: p.SessionID, sessionVersions: ver,
 		Platform: p.IsPlatformAdmin, Impersonation: p.IsImpersonation, Expires: exp.Unix(), Issued: now.Unix(),
 	})
 	if err != nil {

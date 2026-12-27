@@ -65,7 +65,9 @@ CREATE TABLE sys_async_jobs (
     attempts INT NOT NULL DEFAULT 0,
     stream_seq BIGINT NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
-    replay_of UUID REFERENCES sys_async_jobs(id) ON DELETE SET NULL,
+    replay_of UUID,
+    UNIQUE (tenant_id, id),
+    FOREIGN KEY (tenant_id, replay_of) REFERENCES sys_async_jobs(tenant_id, id) ON DELETE SET NULL (replay_of),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tenant_id, kind, idem_key)

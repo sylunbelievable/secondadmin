@@ -368,8 +368,8 @@ func (c Config) Validate() error {
 
 	// staging/prod 环境强安全红线：禁止弱 JWT 密钥与非 HTTPS Cookie
 	if c.Environment == "staging" || c.Environment == "prod" {
-		secret := strings.ToLower(strings.TrimSpace(c.Auth.JWTSecret))
-		if len(c.Auth.JWTSecret) < 32 || slices.Contains([]string{"secret", "change_me", "changeme", "dev-only-secret"}, secret) {
+		secret := strings.TrimSpace(c.Auth.JWTSecret)
+		if len(secret) < 32 || strings.EqualFold(secret, "dev-only-secret-change-in-production-32bytes") {
 			return errors.New("JWT_SECRET must be at least 32 bytes and not a default value outside dev")
 		}
 		if !c.Auth.Cookie.Secure {

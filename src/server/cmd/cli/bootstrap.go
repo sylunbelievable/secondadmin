@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -26,21 +27,43 @@ type bootstrapOptions struct {
 	AdminPassword    string
 }
 
-func bootstrapOptionsFromEnv() bootstrapOptions {
+func bootstrapOptionsFromEnv() (bootstrapOptions, error) {
 	env := func(key, fallback string) string {
 		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 			return v
 		}
 		return fallback
 	}
-	return bootstrapOptions{
+	// 仅显式开发环境提供本地初始化密码。
+	platform, admin := "", ""
+	if os.Getenv("APP_ENV") == "dev" {
+		platform, admin = "Platform@123456", "Admin@123456"
+	}
+	opt := bootstrapOptions{
 		PlatformUser:     env("BOOTSTRAP_PLATFORM_USER", "platform_admin"),
-		PlatformPassword: env("BOOTSTRAP_PLATFORM_PASSWORD", "Platform@123456"),
+		PlatformPassword: env("BOOTSTRAP_PLATFORM_PASSWORD", platform),
 		TenantCode:       strings.ToLower(env("BOOTSTRAP_TENANT_CODE", "default")),
 		TenantName:       env("BOOTSTRAP_TENANT_NAME", "默认租户"),
 		AdminUser:        env("BOOTSTRAP_ADMIN_USER", "admin"),
-		AdminPassword:    env("BOOTSTRAP_ADMIN_PASSWORD", "Admin@123456"),
+		AdminPassword:    env("BOOTSTRAP_ADMIN_PASSWORD", admin),
 	}
+	return opt, opt.validate()
+}
+
+func (opt bootstrapOptions) validate() error {
+	for key, pw := range map[string]string{"BOOTSTRAP_PLATFORM_PASSWORD": opt.PlatformPassword, "BOOTSTRAP_ADMIN_PASSWORD": opt.AdminPassword} {
+		pw = strings.TrimSpace(pw)
+		if utf8.RuneCountInString(pw) < 12 || len(pw) > 72 {
+			return fmt.Errorf("%s requires at least 12 characters and at most 72 bytes", key)
+		}
+		if os.Getenv("APP_ENV") != "dev" {
+			switch strings.ToLower(pw) {
+			case "platform@123456", "admin@123456", "password123456", "changeme123456", "123456789012", "dev-only-secret-change-in-production-32bytes":
+				return fmt.Errorf("%s cannot use an example password", key)
+			}
+		}
+	}
+	return nil
 }
 
 type seedAPI struct {
@@ -95,8 +118,8 @@ var baselineMenus = []seedMenu{
 
 // bootstrap 以幂等事务初始化平台超管、默认租户、租户管理员角色及默认菜单/API 绑定。
 func bootstrap(ctx context.Context, writeDSN string, opt bootstrapOptions) error {
-	if len(opt.PlatformPassword) < 8 || len(opt.AdminPassword) < 8 {
-		return errors.New("bootstrap passwords must be at least 8 characters")
+	if err := opt.validate(); err != nil {
+		return err
 	}
 	cfg := config.Database{
 		WriteDSN:              writeDSN,
@@ -152,6 +175,10 @@ ON CONFLICT (code) DO NOTHING`,
 			return fmt.Errorf("lookup default tenant: %w", err)
 		}
 
+		if err := db.SetTxTenantRLS(sysCtx, tx, tenantID); err != nil {
+			return err
+		}
+
 		// 3. 初始化默认租户管理员角色与管理员账号
 		if err := tx.Exec(`
 INSERT INTO sys_roles (id, tenant_id, code, name, description, status)
@@ -166,25 +193,26 @@ ON CONFLICT (tenant_id, code) DO NOTHING`,
 			return fmt.Errorf("lookup default role: %w", err)
 		}
 
-		if err := tx.Exec(`
-INSERT INTO sys_users (id, tenant_id, username, password_hash, display_name, status)
-VALUES (?, ?, ?, ?, '租户管理员', 1)
-ON CONFLICT (tenant_id, username) DO NOTHING`,
-			ids.Next(), tenantID, opt.AdminUser, string(adminHash),
-		).Error; err != nil {
-			return fmt.Errorf("seed default user: %w", err)
-		}
 		var userID uint64
-		if err := tx.Raw(`SELECT id FROM sys_users WHERE tenant_id = ? AND username = ?`, tenantID, opt.AdminUser).Scan(&userID).Error; err != nil || userID == 0 {
-			return fmt.Errorf("lookup default user: %w", err)
+		inserted := tx.Raw(`INSERT INTO sys_users (id, tenant_id, username, password_hash, display_name, status)
+VALUES (?, ?, ?, ?, '租户管理员', 1)
+ON CONFLICT (tenant_id, username) DO NOTHING RETURNING id`,
+			ids.Next(), tenantID, opt.AdminUser, string(adminHash)).Scan(&userID)
+		if inserted.Error != nil {
+			return fmt.Errorf("seed default user: %w", inserted.Error)
 		}
-
-		if err := tx.Exec(`
-INSERT INTO sys_user_roles (tenant_id, user_id, role_id)
-VALUES (?, ?, ?)
-ON CONFLICT (tenant_id, user_id, role_id) DO NOTHING`,
-			tenantID, userID, roleID,
-		).Error; err != nil {
+		if inserted.RowsAffected == 0 {
+			// 既有账号只检查绑定，禁止初始化时补授管理员权限。
+			var bound bool
+			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM sys_users u
+ JOIN sys_user_roles ur ON ur.tenant_id=u.tenant_id AND ur.user_id=u.id
+ WHERE u.tenant_id=? AND u.username=? AND ur.role_id=?)`, tenantID, opt.AdminUser, roleID).Row().Scan(&bound); err != nil {
+				return err
+			}
+			if !bound {
+				return errors.New("bootstrap conflict: existing user is not a tenant_admin")
+			}
+		} else if err := tx.Exec(`INSERT INTO sys_user_roles (tenant_id,user_id,role_id) VALUES (?,?,?)`, tenantID, userID, roleID).Error; err != nil {
 			return fmt.Errorf("bind default user role: %w", err)
 		}
 

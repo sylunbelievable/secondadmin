@@ -2,6 +2,7 @@
 
 -- 全局租户目录，策略版本用于权限缓存失效。
 CREATE TABLE sys_tenants (
+    session_version BIGINT NOT NULL DEFAULT 1,
     id BIGINT PRIMARY KEY CHECK (id > 0),
     code TEXT NOT NULL UNIQUE CHECK (code = lower(code) AND length(trim(code)) > 0),
     name TEXT NOT NULL,
@@ -83,6 +84,7 @@ CREATE TABLE sys_apis (
 
 -- 用户名在租户内唯一，租户与主键的组合供关联表引用。
 CREATE TABLE sys_users (
+    session_version BIGINT NOT NULL DEFAULT 1,
     id BIGINT PRIMARY KEY CHECK (id > 0),
     tenant_id BIGINT NOT NULL REFERENCES sys_tenants(id) ON DELETE RESTRICT,
     username TEXT NOT NULL,

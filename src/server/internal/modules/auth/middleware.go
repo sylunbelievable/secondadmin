@@ -69,7 +69,7 @@ func (s *Service) authenticate(r *http.Request, platform bool) (identity, error)
 	if err != nil {
 		return identity{}, err
 	}
-	if p.UserID != c.UserID || p.IsImpersonation != c.Impersonation || ver != c.Version {
+	if p.UserID != c.UserID || p.IsImpersonation != c.Impersonation || ver != c.sessionVersions {
 		return identity{}, apperr.Unauthorized("")
 	}
 	return s.current(r.Context(), p, ver)

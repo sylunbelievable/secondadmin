@@ -16,6 +16,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/user"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
@@ -83,6 +84,8 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	reg := httpapi.NewRegistry()
 	reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{s.TenantAuthMiddleware()}
 	reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{s.PlatformAuthMiddleware()}
+	reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{s.TenantAuthMiddleware()}
+	check(t, user.Register(reg, d, ids, nil))
 	check(t, s.RegisterRoutes(reg))
 	check(t, tenant.NewService(d, ids, s).RegisterRoutes(reg))
 	build, err := httpapi.SelectEngine(engine)
@@ -152,6 +155,7 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	for _, key := range []string{zset, prefix + "sessions"} {
 		check(t, r.Expire(ctx, key, 10*time.Second).Err())
 	}
+	request(401, refresh, "", "bad", first.Cookies, first.CSRFToken, "")
 	next := request(200, refresh, "", "", first.Cookies, first.CSRFToken, "")
 	if next.AccessToken == first.AccessToken || next.CSRFToken == first.CSRFToken || next.RefreshToken == first.RefreshToken || len(next.Cookies) != 3 {
 		t.Fatal("刷新未轮换")
@@ -178,6 +182,7 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	a := call(200, login, credentials, "")
 	b := call(200, login, credentials, "")
 	request(204, change, password, "", a.Cookies, a.CSRFToken, "")
+	count(1, "SELECT count(*) FROM sys_users WHERE id=? AND session_version=2", uid)
 	call(401, me, "", b.AccessToken)
 	if r.ZCard(ctx, zset).Val() != 0 {
 		t.Fatal("改密未撤销")
@@ -203,6 +208,9 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(200, me, "", proxy.AccessToken)
 	call(403, refresh, fmt.Sprintf(`{"refreshToken":"%s"}`, proxy.AccessToken), "")
 	call(403, change, password, proxy.AccessToken)
+	resetPath := fmt.Sprintf("POST users/%d/reset-password", uid)
+	const resetBody = `{"password":"new-password"}`
+	call(403, resetPath, resetBody, proxy.AccessToken)
 	a = call(200, login, credentials, "")
 	call(403, "GET platform/tenants", "", a.AccessToken)
 	create := fmt.Sprintf(`{"code":" NEW%s ","name":"New","quota":{"limit":5}}`, code)
@@ -229,6 +237,19 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		t.Fatal("租户筛选错误")
 	}
 	patch := fmt.Sprintf("PATCH platform/tenants/%d", tid)
+	// 保存未撤销的会话，分别模拟两个凭证在清理失败后被使用。
+	stale := func(tok result) func() {
+		key := prefix + "sess:" + tok.Principal.SessionID
+		data, err := r.Dump(ctx, key).Result()
+		check(t, err)
+		return func() {
+			check(t, r.RestoreReplace(ctx, key, time.Minute, data).Err())
+			call(401, me, "", tok.AccessToken)
+			check(t, r.RestoreReplace(ctx, key, time.Minute, data).Err())
+			call(401, refresh, fmt.Sprintf(`{"refreshToken":"%s"}`, tok.RefreshToken), "")
+		}
+	}
+	checkTenant := stale(a)
 	updated := call(200, patch, `{"status":2,"name":"Disabled","quota":{"users":8}}`, token)
 	if updated.PolicyVersion != 2 {
 		t.Fatal("策略版本未递增")
@@ -243,6 +264,17 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(401, login, credentials, "")
 	call(200, patch, `{"status":1}`, token)
 	call(401, me, "", a.AccessToken)
+	checkTenant()
+	other := ids.Next()
+	exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'other',?)", other, tid, string(hash))
+	operator := call(200, login, fmt.Sprintf(`{"tenantCode":"%s","username":"other","password":"password"}`, code), "")
+	target := fmt.Sprintf("PATCH users/%d", uid)
+	checkUser := stale(call(200, login, credentials, ""))
+	call(200, target, `{"status":2}`, operator.AccessToken)
+	call(200, target, `{"status":1}`, operator.AccessToken)
+	checkUser()
+	call(204, resetPath, resetBody, operator.AccessToken)
+	count(1, "SELECT count(*) FROM sys_users WHERE id=? AND session_version=4", uid)
 	call(204, "POST platform/auth/logout", "", token)
 	call(401, "GET platform/auth/me", "", token)
 }

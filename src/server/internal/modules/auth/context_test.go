@@ -46,13 +46,13 @@ func TestStrictHeader(t *testing.T) {
 func TestTokenBinding(t *testing.T) {
 	s := NewService(config.Auth{JWTSecret: "test-only-key-01234567890123456789", AccessTokenTTL: time.Minute}, nil, nil, nil)
 	p := Principal{UserID: 1<<60 + 1, TenantID: 1<<60 + 3, SessionID: newSID()}
-	const ver = 1700000000000000001
+	ver := sessionVersions{1700000000000000001, 2, 3}
 	tokens, err := s.issue(p, ver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	claims, err := s.verify(tokens.AccessToken)
-	if err != nil || claims.Version != ver || claims.UserID != p.UserID || claims.TenantID != p.TenantID {
+	if err != nil || claims.sessionVersions != ver || claims.UserID != p.UserID || claims.TenantID != p.TenantID {
 		t.Fatal("身份精度丢失")
 	}
 	if _, _, err := s.locator(tokens.RefreshToken + "A"); err == nil {

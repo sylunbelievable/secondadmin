@@ -230,6 +230,11 @@ func (s *Service) patch(ctx context.Context, in patchTenantInput) (Tenant, error
 		if err := tx.Table("sys_tenants").Where("id=?", t.ID).Select("Name", "Status", "Plan", "Quota", "ExpiresAt", "PolicyVersion", "UpdatedAt").Updates(&t).Error; err != nil {
 			return err
 		}
+		if subject != "" && t.Status != 1 {
+			if err := tx.Table("sys_tenants").Where("id=?", t.ID).UpdateColumn("session_version", gorm.Expr("session_version + 1")).Error; err != nil {
+				return err
+			}
+		}
 		return s.record(ctx, tx, t, "tenant.update", subject)
 	})
 	// 提交后再清理 Redis，允许对已停用的租户重试清理。

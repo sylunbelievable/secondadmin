@@ -81,7 +81,7 @@ func (s *Service) indexTTL() int64 {
 	return seconds(max(s.cfg.RefreshTokenTTL, s.cfg.ImpersonationTTL))
 }
 
-func (s *Service) create(ctx context.Context, p Principal, ver int64, device, refresh string) error {
+func (s *Service) create(ctx context.Context, p Principal, ver sessionVersions, device, refresh string) error {
 	ttl := s.cfg.RefreshTokenTTL
 	if p.IsImpersonation {
 		ttl = s.cfg.ImpersonationTTL
@@ -89,7 +89,7 @@ func (s *Service) create(ctx context.Context, p Principal, ver int64, device, re
 	base, _ := namespace(p.TenantID)
 	now := time.Now()
 	return createSessionScript.Run(ctx, s.rdb, keys(p), p.SessionID, base+"sess:", p.UserID, s.cfg.MaxDevices, max(1, ttl.Milliseconds()), s.indexTTL(), float64(now.UnixMicro())/1e6,
-		"user_id", p.UserID, "tenant_id", p.TenantID, "username", p.Username, "refresh_hash", digest(refresh), "pwd_ver", ver, "device_id", device, "impersonation", p.IsImpersonation, "actor_admin_id", p.ActorPlatformAdminID, "reason", p.ImpersonationReason, "created_at", now.Unix()).Err()
+		"user_id", p.UserID, "tenant_id", p.TenantID, "username", p.Username, "refresh_hash", digest(refresh), "pwd_ver", ver.Version, "tver", ver.TenantVersion, "uver", ver.UserVersion, "device_id", device, "impersonation", p.IsImpersonation, "actor_admin_id", p.ActorPlatformAdminID, "reason", p.ImpersonationReason, "created_at", now.Unix()).Err()
 }
 
 func (s *Service) rotate(ctx context.Context, p Principal, old, next string) error {
@@ -110,20 +110,22 @@ func (s *Service) rotate(ctx context.Context, p Principal, old, next string) err
 }
 
 // 根据已验证的租户命名空间定位会话，拒绝损坏或错配的身份。
-func (s *Service) session(ctx context.Context, tid uint64, sid string) (Principal, int64, error) {
+func (s *Service) session(ctx context.Context, tid uint64, sid string) (Principal, sessionVersions, error) {
 	base, _ := namespace(tid)
 	m, err := s.rdb.HGetAll(ctx, base+"sess:"+sid).Result()
 	if err != nil {
-		return Principal{}, 0, apperr.ServiceUnavailable("", err)
+		return Principal{}, sessionVersions{}, apperr.ServiceUnavailable("", err)
 	}
 	uid, e1 := strconv.ParseUint(m["user_id"], 10, 64)
 	ver, e2 := strconv.ParseInt(m["pwd_ver"], 10, 64)
 	actor, e3 := strconv.ParseUint(m["actor_admin_id"], 10, 64)
+	tv, e4 := strconv.ParseInt(m["tver"], 10, 64)
+	uv, e5 := strconv.ParseInt(m["uver"], 10, 64)
 	imp := m["impersonation"] == "1"
-	if e1 != nil || e2 != nil || e3 != nil || uid == 0 || m["tenant_id"] != decimal(tid) || imp != (actor != 0) || imp && tid == 0 {
-		return Principal{}, 0, apperr.Unauthorized("")
+	if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil || uid == 0 || m["tenant_id"] != decimal(tid) || imp != (actor != 0) || imp && tid == 0 {
+		return Principal{}, sessionVersions{}, apperr.Unauthorized("")
 	}
-	return Principal{TenantID: tid, UserID: uid, Username: m["username"], SessionID: sid, IsPlatformAdmin: tid == 0, IsImpersonation: imp, ActorPlatformAdminID: actor, ImpersonationReason: m["reason"]}, ver, nil
+	return Principal{TenantID: tid, UserID: uid, Username: m["username"], SessionID: sid, IsPlatformAdmin: tid == 0, IsImpersonation: imp, ActorPlatformAdminID: actor, ImpersonationReason: m["reason"]}, sessionVersions{ver, tv, uv}, nil
 }
 
 var revokeScript = redis.NewScript(`

@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
@@ -246,8 +247,12 @@ func (s service) patch(ctx context.Context, in patch) (out userRecord, err error
 		if err := out.apply(in.changes); err != nil {
 			return err
 		}
-		disabled = old != 2 && out.Status == 2
-		if err := users(tx).Where("id=?", in.ID).Updates(map[string]any{"display_name": out.DisplayName, "email": out.Email, "phone": out.Phone, "status": out.Status, "updated_at": gorm.Expr("now()")}).Error; err != nil {
+		disabled = old == 1 && out.Status != 1
+		updates := map[string]any{"display_name": out.DisplayName, "email": out.Email, "phone": out.Phone, "status": out.Status, "updated_at": gorm.Expr("now()")}
+		if disabled {
+			updates["session_version"] = gorm.Expr("session_version + 1")
+		}
+		if err := users(tx).Where("id=?", in.ID).Updates(updates).Error; err != nil {
 			return err
 		}
 		return detail(tx, in.ID, &out)
@@ -279,12 +284,15 @@ func (s service) remove(ctx context.Context, k system.Key) error {
 }
 
 func (s service) reset(ctx context.Context, in reset) error {
+	if p, _ := auth.PrincipalFromContext(ctx); p.IsImpersonation {
+		return apperr.Forbidden("代理会话禁止重置用户密码")
+	}
 	h, err := hash(ctx, in.Password)
 	if err != nil {
 		return err
 	}
 	err = s.Tenant(ctx, func(tx *gorm.DB, _ uint64) error {
-		return system.Changed(users(tx).Where("id=?", in.ID).Updates(map[string]any{"password_hash": h, "password_changed_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")}))
+		return system.Changed(users(tx).Where("id=?", in.ID).Updates(map[string]any{"password_hash": h, "session_version": gorm.Expr("session_version + 1"), "password_changed_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")}))
 	})
 	if err != nil {
 		return err
