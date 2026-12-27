@@ -15,7 +15,6 @@ import { z } from "zod";
 import {
   type CreateTenantData,
   createTenant,
-  getTenant,
   listTenants,
   type PlatformImpersonateData,
   platformImpersonate,
@@ -34,7 +33,7 @@ import {
   useSave,
 } from "@/features/dashboard/catalog";
 import { zodRule } from "@/lib/zodRule";
-import { resetWorkspaceSession } from "@/store/appStore";
+import { publishSessionChange, resetWorkspaceSession } from "@/store/appStore";
 
 const route = getRouteApi("/_app/platform/tenants");
 const mb = 1024 * 1024;
@@ -83,11 +82,8 @@ function TenantEditor({
         // @ts-expect-error 服务端用显式空值清除到期时间，生成类型遗漏了空值
         body.expiresAt = null;
       }
-      // 配额整包替换，仅在修改上限时读取最新用量，避免覆盖列表加载后的变化。
-      if (storage !== initial.storage) {
-        const latest = await getTenant({ path, throwOnError: true });
-        body.quota = { ...latest.data.data.quota, maxStorageBytes };
-      }
+      // 用量由服务端维护，编辑时只提交变更的上限。
+      if (storage !== initial.storage) body.quota = { maxStorageBytes };
       return updateTenant({ path, body, throwOnError: true });
     },
     close,
@@ -183,6 +179,11 @@ export function ImpersonationModal({
           username: principal.username,
           reason: principal.impersonationReason ?? input.reason.trim(),
         },
+      });
+      publishSessionChange({
+        sessionId: principal.sessionId,
+        tenantId: principal.tenantId,
+        mode: "tenant",
       });
       return navigate({ to: "/", replace: true });
     },

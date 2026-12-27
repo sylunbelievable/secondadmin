@@ -1,15 +1,28 @@
-import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Skeleton } from "antd";
+import { useEffect } from "react";
 import { ApiError } from "@/api/client";
 import { identityOptions } from "@/api/session";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { StatusView } from "@/components/status/StatusView";
-import { useAppStore } from "@/store/appStore";
+import { subscribeCrossTabSession, useAppStore } from "@/store/appStore";
 export const Route = createFileRoute("/_app")({ component: Workspace });
 function Workspace() {
   // 同模式切换租户时也须重建身份查询订阅，避免旧观察者继续展示旧身份。
   const version = useAppStore((s) => s.keepAliveVersion);
+  const invalidated = useAppStore((s) => s.sessionInvalidated);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  useEffect(
+    () =>
+      subscribeCrossTabSession(
+        qc,
+        () => void navigate({ to: "/login", replace: true }),
+      ),
+    [qc, navigate],
+  );
+  if (invalidated) return null;
   return <Authenticated key={version} />;
 }
 function Authenticated() {

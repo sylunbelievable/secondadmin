@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { publishSessionChange, useAppStore } from "@/store/appStore";
 import { apiFetch, configureSession } from "./client";
 
 const url = "https://example.test/api/v1/users";
@@ -15,7 +16,17 @@ const unauthorized = () =>
     { code: "UNAUTHORIZED", message: "登录已失效", requestId: "r1" },
     { status: 401 },
   );
+const storage = new Map<string, string>();
+vi.hoisted(() =>
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} }),
+);
 beforeEach(() => {
+  storage.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  });
+  useAppStore.setState(useAppStore.getInitialState());
   vi.stubGlobal("document", { cookie: "csrf_token=old" });
   vi.stubGlobal("fetch", call);
   configureSession({ onSessionExpired: expired });
@@ -110,3 +121,71 @@ it.each(["POST", "PUT", "PATCH", "DELETE"])(
     expect(call.mock.calls[0][0].headers.get("X-CSRF-Token")).toBe("old");
   },
 );
+
+describe("跨标签页写入隔离", () => {
+  const identity = { sessionId: "a", tenantId: "1", mode: "tenant" } as const;
+  const changed = { status: 409, code: "SESSION_CHANGED" };
+  function switchTab() {
+    localStorage.setItem(
+      "secondadmin-session-epoch",
+      JSON.stringify({ ...identity, epoch: "next" }),
+    );
+    vi.stubGlobal("document", { cookie: "csrf_token=other" });
+  }
+  beforeEach(() => publishSessionChange(identity));
+  it("存储事件到达前即拒绝旧页面写入", async () => {
+    switchTab();
+    await expect(write()).rejects.toMatchObject(changed);
+    expect(call).not.toHaveBeenCalled();
+    expect(expired).toHaveBeenCalledOnce();
+    expect(
+      JSON.parse(localStorage.getItem("secondadmin-session-epoch") ?? "{}")
+        .epoch,
+    ).toBe("next");
+  });
+  it("读取防伪令牌时发生切换也不能发出写请求", async () => {
+    vi.stubGlobal("document", {
+      get cookie() {
+        switchTab();
+        return "csrf_token=other";
+      },
+    });
+    await expect(write()).rejects.toMatchObject(changed);
+    expect(call).not.toHaveBeenCalled();
+    expect(expired).toHaveBeenCalledOnce();
+  });
+  it.each(["请求", "刷新"])("%s期间切换会话后不重放写入", async (stage) => {
+    if (stage === "刷新") call.mockResolvedValueOnce(unauthorized());
+    call.mockImplementationOnce(async () => {
+      switchTab();
+      return stage === "请求"
+        ? unauthorized()
+        : Response.json({ data: { principal: identity } });
+    });
+    await expect(write()).rejects.toMatchObject(changed);
+    expect(call).toHaveBeenCalledTimes(stage === "请求" ? 1 : 2);
+    expect(expired).toHaveBeenCalledOnce();
+  });
+  it.each([{ sessionId: "b" }, { tenantId: "2" }])(
+    "刷新返回其他身份时不重试 %o",
+    async (change) => {
+      call
+        .mockResolvedValueOnce(unauthorized())
+        .mockResolvedValueOnce(
+          Response.json({ data: { principal: { ...identity, ...change } } }),
+        );
+      await expect(write()).rejects.toMatchObject(changed);
+      expect(call).toHaveBeenCalledTimes(2);
+      expect(expired).toHaveBeenCalledOnce();
+    },
+  );
+  it("本地切换后迟到的旧请求不会注销新会话", async () => {
+    call.mockImplementationOnce(async () => {
+      publishSessionChange({ ...identity, sessionId: "b" });
+      return unauthorized();
+    });
+    await expect(write()).rejects.toMatchObject(changed);
+    expect(expired).not.toHaveBeenCalled();
+    expect(call).toHaveBeenCalledOnce();
+  });
+});

@@ -30,9 +30,19 @@ vi.mock("@/api/generated", async (importOriginal) => {
   const result = (data: unknown) => vi.fn(async () => ({ data: { data } }));
   return {
     ...(await importOriginal<typeof sdk>()),
-    platformLogin: result({}),
-    authMe: result({ principal: { username: "test" } }),
-    platformMe: result({ principal: { isPlatformAdmin: true } }),
+    platformLogin: result({
+      principal: { sessionId: "platform", tenantId: "0" },
+    }),
+    authMe: result({
+      principal: { sessionId: "tenant", tenantId: "12", username: "test" },
+    }),
+    platformMe: result({
+      principal: {
+        sessionId: "platform",
+        tenantId: "0",
+        isPlatformAdmin: true,
+      },
+    }),
     systemPing: result({ engine: "gin", environment: "开发", status: "正常" }),
     roleList: result({
       items: [{ id: "1234567890123456789", name: "审计员", status: 1 }],
@@ -55,18 +65,28 @@ vi.mock("@/api/generated", async (importOriginal) => {
     roleSetMenus: result({}),
     roleApis: result({ apiIds: ["1", "500"] }),
     roleSetApis: result({}),
+    updateTenant: result({}),
     listTenants: result({
-      items: [{ id: "12", name: "测试租户", status: 1 }],
+      items: [
+        {
+          id: "12",
+          name: "测试租户",
+          status: 1,
+          quota: { maxStorageBytes: 1048576, usedStorageBytes: 345 },
+        },
+      ],
       total: 1,
     }),
     platformImpersonate: result({
       accessToken: "proxy",
-      principal: { username: "test" },
+      principal: { sessionId: "tenant", tenantId: "12", username: "test" },
     }),
   };
 });
 const style = window.getComputedStyle.bind(window);
 beforeEach(() => {
+  vi.stubGlobal("localStorage", window.sessionStorage);
+  localStorage.clear();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -218,4 +238,46 @@ it("租户工作区不能通过地址栏查询平台目录", async () => {
   const { router } = mount("/platform/tenants");
   await waitFor(() => expect(router.state.location.pathname).toBe("/403"));
   expect(sdk.listTenants).not.toHaveBeenCalled();
+});
+
+it("编辑租户仅提交存储上限，不回写已用容量", async () => {
+  store.useAppStore.setState({ workspaceMode: "platform" });
+  mount("/platform/tenants");
+  fireEvent.click(await screen.findByRole("button", { name: /编\s*辑/ }));
+  fireEvent.change(await screen.findByLabelText(/存储配额/), {
+    target: { value: "2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() => expect(sdk.updateTenant).toHaveBeenCalledOnce());
+  expect(vi.mocked(sdk.updateTenant).mock.calls[0][0].body.quota).toStrictEqual(
+    { maxStorageBytes: 2097152 },
+  );
+});
+it("其他标签页注销时关闭编辑弹窗并返回登录页", async () => {
+  store.useAppStore.setState({ workspaceMode: "platform" });
+  const { router } = mount("/platform/tenants");
+  fireEvent.click(await screen.findByRole("button", { name: /编\s*辑/ }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  fireEvent(
+    window,
+    new StorageEvent("storage", { key: "secondadmin-session-epoch" }),
+  );
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("失效后重新访问工作区仍回到登录页", async () => {
+  store.useAppStore.setState({ sessionInvalidated: true });
+  const { router } = mount("/");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+});
+it("身份响应与已绑定的租户不一致时拒绝挂载工作区", async () => {
+  store.publishSessionChange({
+    sessionId: "tenant",
+    tenantId: "other",
+    mode: "tenant",
+  });
+  const { router } = mount("/");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+  expect(store.useAppStore.getState().sessionInvalidated).toBe(true);
 });
