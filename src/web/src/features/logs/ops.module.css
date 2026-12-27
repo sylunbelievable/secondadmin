@@ -1,0 +1,10 @@
+.filters {
+  max-width: 100%;
+  row-gap: var(--ant-margin-sm);
+}
+.filters :global(.ant-select) {
+  min-width: 8em;
+}
+.filters :global(.ant-form-item) {
+  max-width: 100%;
+}

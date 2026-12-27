@@ -16,8 +16,13 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppSystemUsersRouteImport } from './routes/_app/system/users'
 import { Route as AppSystemRolesRouteImport } from './routes/_app/system/roles'
+import { Route as AppSystemJobsRouteImport } from './routes/_app/system/jobs'
+import { Route as AppSystemFilesRouteImport } from './routes/_app/system/files'
+import { Route as AppSystemDictionariesRouteImport } from './routes/_app/system/dictionaries'
+import { Route as AppSystemAuditRouteImport } from './routes/_app/system/audit'
 import { Route as AppPlatformTenantsRouteImport } from './routes/_app/platform/tenants'
 import { Route as AppPlatformMenusRouteImport } from './routes/_app/platform/menus'
+import { Route as AppPlatformAuditRouteImport } from './routes/_app/platform/audit'
 import { Route as AppPlatformApisRouteImport } from './routes/_app/platform/apis'
 
 const LoginRoute = LoginRouteImport.update({
@@ -54,6 +59,26 @@ const AppSystemRolesRoute = AppSystemRolesRouteImport.update({
   path: '/system/roles',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSystemJobsRoute = AppSystemJobsRouteImport.update({
+  id: '/system/jobs',
+  path: '/system/jobs',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemFilesRoute = AppSystemFilesRouteImport.update({
+  id: '/system/files',
+  path: '/system/files',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemDictionariesRoute = AppSystemDictionariesRouteImport.update({
+  id: '/system/dictionaries',
+  path: '/system/dictionaries',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemAuditRoute = AppSystemAuditRouteImport.update({
+  id: '/system/audit',
+  path: '/system/audit',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPlatformTenantsRoute = AppPlatformTenantsRouteImport.update({
   id: '/platform/tenants',
   path: '/platform/tenants',
@@ -62,6 +87,11 @@ const AppPlatformTenantsRoute = AppPlatformTenantsRouteImport.update({
 const AppPlatformMenusRoute = AppPlatformMenusRouteImport.update({
   id: '/platform/menus',
   path: '/platform/menus',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformAuditRoute = AppPlatformAuditRouteImport.update({
+  id: '/platform/audit',
+  path: '/platform/audit',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPlatformApisRoute = AppPlatformApisRouteImport.update({
@@ -76,8 +106,13 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/profile': typeof AppProfileRoute
   '/platform/apis': typeof AppPlatformApisRoute
+  '/platform/audit': typeof AppPlatformAuditRoute
   '/platform/menus': typeof AppPlatformMenusRoute
   '/platform/tenants': typeof AppPlatformTenantsRoute
+  '/system/audit': typeof AppSystemAuditRoute
+  '/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/system/files': typeof AppSystemFilesRoute
+  '/system/jobs': typeof AppSystemJobsRoute
   '/system/roles': typeof AppSystemRolesRoute
   '/system/users': typeof AppSystemUsersRoute
 }
@@ -87,8 +122,13 @@ export interface FileRoutesByTo {
   '/profile': typeof AppProfileRoute
   '/': typeof AppIndexRoute
   '/platform/apis': typeof AppPlatformApisRoute
+  '/platform/audit': typeof AppPlatformAuditRoute
   '/platform/menus': typeof AppPlatformMenusRoute
   '/platform/tenants': typeof AppPlatformTenantsRoute
+  '/system/audit': typeof AppSystemAuditRoute
+  '/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/system/files': typeof AppSystemFilesRoute
+  '/system/jobs': typeof AppSystemJobsRoute
   '/system/roles': typeof AppSystemRolesRoute
   '/system/users': typeof AppSystemUsersRoute
 }
@@ -100,8 +140,13 @@ export interface FileRoutesById {
   '/_app/profile': typeof AppProfileRoute
   '/_app/': typeof AppIndexRoute
   '/_app/platform/apis': typeof AppPlatformApisRoute
+  '/_app/platform/audit': typeof AppPlatformAuditRoute
   '/_app/platform/menus': typeof AppPlatformMenusRoute
   '/_app/platform/tenants': typeof AppPlatformTenantsRoute
+  '/_app/system/audit': typeof AppSystemAuditRoute
+  '/_app/system/dictionaries': typeof AppSystemDictionariesRoute
+  '/_app/system/files': typeof AppSystemFilesRoute
+  '/_app/system/jobs': typeof AppSystemJobsRoute
   '/_app/system/roles': typeof AppSystemRolesRoute
   '/_app/system/users': typeof AppSystemUsersRoute
 }
@@ -113,8 +158,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/profile'
     | '/platform/apis'
+    | '/platform/audit'
     | '/platform/menus'
     | '/platform/tenants'
+    | '/system/audit'
+    | '/system/dictionaries'
+    | '/system/files'
+    | '/system/jobs'
     | '/system/roles'
     | '/system/users'
   fileRoutesByTo: FileRoutesByTo
@@ -124,8 +174,13 @@ export interface FileRouteTypes {
     | '/profile'
     | '/'
     | '/platform/apis'
+    | '/platform/audit'
     | '/platform/menus'
     | '/platform/tenants'
+    | '/system/audit'
+    | '/system/dictionaries'
+    | '/system/files'
+    | '/system/jobs'
     | '/system/roles'
     | '/system/users'
   id:
@@ -136,8 +191,13 @@ export interface FileRouteTypes {
     | '/_app/profile'
     | '/_app/'
     | '/_app/platform/apis'
+    | '/_app/platform/audit'
     | '/_app/platform/menus'
     | '/_app/platform/tenants'
+    | '/_app/system/audit'
+    | '/_app/system/dictionaries'
+    | '/_app/system/files'
+    | '/_app/system/jobs'
     | '/_app/system/roles'
     | '/_app/system/users'
   fileRoutesById: FileRoutesById
@@ -199,6 +259,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSystemRolesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/system/jobs': {
+      id: '/_app/system/jobs'
+      path: '/system/jobs'
+      fullPath: '/system/jobs'
+      preLoaderRoute: typeof AppSystemJobsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/files': {
+      id: '/_app/system/files'
+      path: '/system/files'
+      fullPath: '/system/files'
+      preLoaderRoute: typeof AppSystemFilesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/dictionaries': {
+      id: '/_app/system/dictionaries'
+      path: '/system/dictionaries'
+      fullPath: '/system/dictionaries'
+      preLoaderRoute: typeof AppSystemDictionariesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/audit': {
+      id: '/_app/system/audit'
+      path: '/system/audit'
+      fullPath: '/system/audit'
+      preLoaderRoute: typeof AppSystemAuditRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/platform/tenants': {
       id: '/_app/platform/tenants'
       path: '/platform/tenants'
@@ -211,6 +299,13 @@ declare module '@tanstack/react-router' {
       path: '/platform/menus'
       fullPath: '/platform/menus'
       preLoaderRoute: typeof AppPlatformMenusRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/audit': {
+      id: '/_app/platform/audit'
+      path: '/platform/audit'
+      fullPath: '/platform/audit'
+      preLoaderRoute: typeof AppPlatformAuditRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/platform/apis': {
@@ -227,8 +322,13 @@ interface AppRouteChildren {
   AppProfileRoute: typeof AppProfileRoute
   AppIndexRoute: typeof AppIndexRoute
   AppPlatformApisRoute: typeof AppPlatformApisRoute
+  AppPlatformAuditRoute: typeof AppPlatformAuditRoute
   AppPlatformMenusRoute: typeof AppPlatformMenusRoute
   AppPlatformTenantsRoute: typeof AppPlatformTenantsRoute
+  AppSystemAuditRoute: typeof AppSystemAuditRoute
+  AppSystemDictionariesRoute: typeof AppSystemDictionariesRoute
+  AppSystemFilesRoute: typeof AppSystemFilesRoute
+  AppSystemJobsRoute: typeof AppSystemJobsRoute
   AppSystemRolesRoute: typeof AppSystemRolesRoute
   AppSystemUsersRoute: typeof AppSystemUsersRoute
 }
@@ -237,8 +337,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppProfileRoute: AppProfileRoute,
   AppIndexRoute: AppIndexRoute,
   AppPlatformApisRoute: AppPlatformApisRoute,
+  AppPlatformAuditRoute: AppPlatformAuditRoute,
   AppPlatformMenusRoute: AppPlatformMenusRoute,
   AppPlatformTenantsRoute: AppPlatformTenantsRoute,
+  AppSystemAuditRoute: AppSystemAuditRoute,
+  AppSystemDictionariesRoute: AppSystemDictionariesRoute,
+  AppSystemFilesRoute: AppSystemFilesRoute,
+  AppSystemJobsRoute: AppSystemJobsRoute,
   AppSystemRolesRoute: AppSystemRolesRoute,
   AppSystemUsersRoute: AppSystemUsersRoute,
 }
