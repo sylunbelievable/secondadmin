@@ -6,6 +6,10 @@ services:
       APP_ENV: prod
       COOKIE_SECURE: "true"
       ID_USE_REDIS_LEASE: "true"
+      STORAGE_ENDPOINT: "${STORAGE_ENDPOINT:?set STORAGE_ENDPOINT in prod}"
+      STORAGE_BUCKET: "${STORAGE_BUCKET:?set STORAGE_BUCKET in prod}"
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in prod}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in prod}"
     deploy:
       resources:
         limits:
@@ -24,6 +28,10 @@ services:
       APP_ENV: prod
       COOKIE_SECURE: "true"
       ID_USE_REDIS_LEASE: "true"
+      STORAGE_ENDPOINT: "${STORAGE_ENDPOINT:?set STORAGE_ENDPOINT in prod}"
+      STORAGE_BUCKET: "${STORAGE_BUCKET:?set STORAGE_BUCKET in prod}"
+      STORAGE_ACCESS_KEY: "${STORAGE_ACCESS_KEY:?set STORAGE_ACCESS_KEY in prod}"
+      STORAGE_SECRET_KEY: "${STORAGE_SECRET_KEY:?set STORAGE_SECRET_KEY in prod}"
     deploy:
       resources:
         limits:

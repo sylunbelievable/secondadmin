@@ -1,0 +1,13 @@
+# 仓库根构建上下文排除项（主要供 deploy/Dockerfile.gateway 构建前端与网关镜像时缩小上下文体积）
+.git
+.gitignore
+.cache
+.env
+.env.*
+backups
+Illustration
+src/server
+src/web/node_modules
+src/web/dist
+src/web/.vite
+**/*.log
