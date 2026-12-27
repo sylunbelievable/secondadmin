@@ -131,8 +131,9 @@ jobs:
           docker run -d --name ci-storage -p 127.0.0.1:9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/silo:RELEASE.2026-08-06T00-00-00Z server /data
-          curl --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8222/healthz
-          curl --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -fsS "$TEST_FILE_ENDPOINT/minio/health/ready"
+          # 使用 --retry-all-errors 覆盖容器冷启动阶段 docker-proxy 返回的瞬时连接重置（curl exit 56）
+          curl --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8222/healthz
+          curl --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 -fsS "$TEST_FILE_ENDPOINT/minio/health/ready"
 
       - name: Run all integration packages
         run: |
