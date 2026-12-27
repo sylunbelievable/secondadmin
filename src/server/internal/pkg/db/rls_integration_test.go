@@ -132,4 +132,34 @@ func TestTenantRLS(t *testing.T) {
 	if !errors.Is(err, gorm.ErrForeignKeyViolated) {
 		t.Fatalf("预期复合外键拒绝跨租户关联，实际 %v", err)
 	}
+
+	// 验证默认配置（EnableRLS=false）下，非特权 NOBYPASSRLS 角色在携带租户上下文时仍自动绑定 app.tenant_id 并通过 FORCE RLS。
+	defaultCfg := config.Database{WriteDSN: override(t, dsn, map[string]string{"role": role}), EnableRLS: false, MaxOpenConnections: 1, MaxIdleConnections: 1}
+	defaultDB, err := OpenDatabase(ctx, defaultCfg, WithTenantTables(TenantTableNames()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer defaultDB.Close()
+	if err := defaultDB.WithReadTx(tenant, func(tx *gorm.DB) error {
+		var count, id int
+		if err := tx.Raw(`SELECT count(*), coalesce(min(id),0) FROM sys_users`).Row().Scan(&count, &id); err != nil {
+			return err
+		}
+		if count != 1 || id != 11 {
+			return fmt.Errorf("默认配置非特权角色读取异常: count=%d id=%d", count, id)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := defaultDB.WithTx(tenant, func(tx *gorm.DB) error {
+		return tx.Exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES (12,1,'tenant1_ok','x')").Error
+	}); err != nil {
+		t.Fatalf("默认配置非特权角色写入本租户失败: %v", err)
+	}
+	if err := defaultDB.WithTx(tenant, func(tx *gorm.DB) error {
+		return tx.Exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES (34,2,'cross_tenant','x')").Error
+	}); err == nil {
+		t.Fatal("默认配置非特权角色跨租户写入未被 FORCE RLS 拦截")
+	}
 }

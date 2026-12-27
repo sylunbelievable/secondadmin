@@ -205,7 +205,8 @@ func TestIntegration(t *testing.T) {
 			_, err := advisories.GetLastMsgForSubject(ctx, "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.JOBS.crash")
 			return err == nil
 		})
-		if _, err := dlq.GetLastMsgForSubject(ctx, "dlq.advisory.crash"); !errors.Is(err, jetstream.ErrMsgNotFound) {
+		archiveSubject := fmt.Sprintf("dlq.advisory.crash.%d", md.Sequence.Stream)
+		if _, err := dlq.GetLastMsgForSubject(ctx, archiveSubject); !errors.Is(err, jetstream.ErrMsgNotFound) {
 			t.Fatal(err)
 		}
 		// 暂时拒收死信，确认归档失败后通知重投且原件仍在。
@@ -239,10 +240,17 @@ func TestIntegration(t *testing.T) {
 			if state.NumAckPending != 0 || state.AckFloor.Stream == 0 {
 				return false
 			}
-			_, err = dlq.GetLastMsgForSubject(ctx, "dlq.advisory.crash")
+			_, err = dlq.GetLastMsgForSubject(ctx, archiveSubject)
 			_, originalErr := jobs.GetMsg(ctx, md.Sequence.Stream)
 			return err == nil && errors.Is(originalErr, jetstream.ErrMsgNotFound)
 		})
+		// 验证删除原件后若通知在 Ack 前崩溃重投，再次执行 archive 可按稳定归档主题幂等确认。
+		advRaw, err := advisories.GetLastMsgForSubject(ctx, "$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.JOBS.crash")
+		must(t, err)
+		redelivered := &stubAdvisoryMsg{subject: advRaw.Subject, data: advRaw.Data}
+		if err := NewWorker(c, workerDB).archive(ctx, redelivered, jobs); err != nil {
+			t.Fatalf("重投幂等归档失败: %v", err)
+		}
 	})
 	t.Run("Workers", func(t *testing.T) { testWorkers(t, c, sql, workerDB, jobs, dlq, relay) })
 	t.Run("ShutdownWaitsForHandler", func(t *testing.T) {
@@ -365,3 +373,12 @@ func testWorkers(t *testing.T, c *Client, sql, workerDB *gorm.DB, jobs, dlq jets
 		}
 	})
 }
+
+type stubAdvisoryMsg struct {
+	jetstream.Msg
+	subject string
+	data    []byte
+}
+
+func (s *stubAdvisoryMsg) Subject() string { return s.subject }
+func (s *stubAdvisoryMsg) Data() []byte    { return s.data }

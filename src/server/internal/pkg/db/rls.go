@@ -19,18 +19,18 @@ func TenantTableNames() map[string]struct{} {
 }
 
 func (d *DB) transaction(ctx context.Context, root *gorm.DB, fn func(*gorm.DB) error, opts *sql.TxOptions) error {
-	if !d.enableRLS {
-		return root.Transaction(fn, opts)
-	}
 	tid, ok := TenantFromContext(ctx)
 	if !ok {
-		// 系统旁路仅豁免上下文检查，数据库角色仍受自身权限限制。
-		if _, bypass := SystemBypassFromContext(ctx); !bypass {
-			return ErrTenantRequired
+		if d.enableRLS {
+			// 系统旁路仅豁免上下文检查，数据库角色仍受自身权限限制。
+			if _, bypass := SystemBypassFromContext(ctx); !bypass {
+				return ErrTenantRequired
+			}
 		}
 		return root.Transaction(fn, opts)
 	}
-	// 租户设置只在本次事务内有效，提交或回滚后不会泄漏到连接池。
+	// 只要事务上下文携带租户 ID，一律在本次事务内绑定 app.tenant_id（提交/回滚后自动清除，绝不泄漏到连接池），
+	// 确保非特权 NOBYPASSRLS 角色在默认配置下也能正常通过 FORCE RLS 策略。
 	return root.Transaction(func(tx *gorm.DB) error {
 		if err := SetTxTenantRLS(ctx, tx, tid); err != nil {
 			return err

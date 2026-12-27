@@ -278,3 +278,92 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(204, "POST platform/auth/logout", "", token)
 	call(401, "GET platform/auth/me", "", token)
 }
+
+// TestAuthDefaultConfigNonOwnerRLS 验证默认配置（EnableRLS=false）下，非特权 NOBYPASSRLS 角色仍能完成登录、鉴权、刷新与租户 CRUD。
+func TestAuthDefaultConfigNonOwnerRLS(t *testing.T) {
+	dsn, addr := os.Getenv("AUTH_TEST_DSN"), os.Getenv("AUTH_TEST_REDIS")
+	if dsn == "" || addr == "" {
+		t.Skip("需要 AUTH_TEST_DSN 和 AUTH_TEST_REDIS 指向临时实例")
+	}
+	ctx := t.Context()
+	check(t, db.Migrate(ctx, dsn, "up"))
+	adminDB, err := db.OpenDatabase(ctx, config.Database{WriteDSN: dsn, MaxIdleConnections: 2})
+	check(t, err)
+	defer adminDB.Close()
+
+	ids, err := idgen.NewStatic(2)
+	check(t, err)
+	role := fmt.Sprintf("auth_rls_%d", ids.Next())
+	tid, uid := ids.Next(), ids.Next()
+	code := fmt.Sprintf("rls%d", tid)
+	hash, err := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.MinCost)
+	check(t, err)
+
+	sql := adminDB.WithPrimary(ctx)
+	check(t, sql.Exec("CREATE ROLE "+role+" NOLOGIN NOBYPASSRLS").Error)
+	defer func() {
+		_ = sql.Exec("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM " + role).Error
+		_ = sql.Exec("REVOKE USAGE ON SCHEMA public FROM " + role).Error
+		_ = sql.Exec("DROP ROLE " + role).Error
+	}()
+	check(t, sql.Exec("GRANT USAGE ON SCHEMA public TO "+role).Error)
+	check(t, sql.Exec("GRANT SELECT, INSERT, UPDATE ON sys_tenants, sys_users, sys_user_roles, sys_login_logs TO "+role).Error)
+	check(t, sql.Exec("INSERT INTO sys_tenants(id,code,name) VALUES(?,?,?)", tid, code, "RLS Tenant").Error)
+	check(t, sql.Exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'alice',?)", uid, tid, string(hash)).Error)
+
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	rlsDSN := dsn + sep + "role=" + role
+	// 显式保持默认 EnableRLS: false，验证事务自动绑定 app.tenant_id。
+	d, err := db.OpenDatabase(ctx, config.Database{WriteDSN: rlsDSN, MaxOpenConnections: 2, MaxIdleConnections: 2, EnableRLS: false}, db.WithTenantTables(db.TenantTableNames()))
+	check(t, err)
+	defer d.Close()
+
+	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	defer rdb.Close()
+	reg := httpapi.NewRegistry()
+	svc := auth.NewService(config.Auth{JWTSecret: "0123456789abcdef0123456789abcdef", AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour, ImpersonationTTL: time.Minute, MaxDevices: 5}, d, rdb, ids)
+	reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{svc.TenantAuthMiddleware()}
+	reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{svc.TenantAuthMiddleware()}
+	reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{svc.PlatformAuthMiddleware()}
+	check(t, svc.RegisterRoutes(reg))
+	check(t, user.Register(reg, d, ids, svc))
+
+	build, err := httpapi.SelectEngine(config.EngineGin)
+	check(t, err)
+	h, err := build(reg.Routes())
+	check(t, err)
+
+	do := func(method, path, body, bearer string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		if body != "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	loginW := do("POST", "auth/login", fmt.Sprintf(`{"tenantCode":"%s","username":"alice","password":"password"}`, code), "")
+	if loginW.Code != 200 {
+		t.Fatalf("默认配置 NOBYPASSRLS 登录失败: %d %s", loginW.Code, loginW.Body.String())
+	}
+	var loginRes struct{ Data auth.Tokens }
+	check(t, json.Unmarshal(loginW.Body.Bytes(), &loginRes))
+
+	if w := do("GET", "auth/me", "", loginRes.Data.AccessToken); w.Code != 200 {
+		t.Fatalf("默认配置 NOBYPASSRLS /auth/me 失败: %d %s", w.Code, w.Body.String())
+	}
+	if w := do("POST", "auth/refresh", fmt.Sprintf(`{"refreshToken":"%s"}`, loginRes.Data.RefreshToken), ""); w.Code != 200 {
+		t.Fatalf("默认配置 NOBYPASSRLS /auth/refresh 失败: %d %s", w.Code, w.Body.String())
+	}
+	if w := do("PATCH", fmt.Sprintf("users/%d", uid), `{"displayName":"Alice Updated"}`, loginRes.Data.AccessToken); w.Code != 200 {
+		t.Fatalf("默认配置 NOBYPASSRLS 租户 CRUD 更新失败: %d %s", w.Code, w.Body.String())
+	}
+}
