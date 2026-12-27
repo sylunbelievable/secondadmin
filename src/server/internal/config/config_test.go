@@ -115,3 +115,66 @@ func TestProductionJWTSecret(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionStorageEndpointsRequireHTTPS(t *testing.T) {
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("DB_WRITE_DSN", "postgres://app@localhost/test")
+	base, err := LoadFromDir(writeTempConfig(t, "{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base.Environment = "prod"
+	base.Auth.Cookie.Secure = true
+	base.Auth.JWTSecret = strings.Repeat("k", 32)
+
+	// 未启用存储桶时允许留空端点
+	if err := base.Validate(); err != nil {
+		t.Fatalf("prod without storage bucket should pass: %v", err)
+	}
+
+	// 启用存储桶且双端点均为合法 HTTPS 时通过
+	okCfg := base
+	okCfg.Storage.Bucket = "secondadmin-prod"
+	okCfg.Storage.Endpoint = "https://s3.internal.example.com"
+	okCfg.Storage.PublicEndpoint = "https://s3.example.com:8443"
+	if err := okCfg.Validate(); err != nil {
+		t.Fatalf("prod with https storage endpoints should pass: %v", err)
+	}
+
+	// 明文 HTTP、空端点或无主机的 URL 在生产均必须拒绝
+	badCases := []struct {
+		name           string
+		endpoint       string
+		publicEndpoint string
+		wantField      string
+	}{
+		{"http internal endpoint", "http://storage:9000", "https://s3.example.com", "storage.endpoint"},
+		{"http public endpoint", "https://s3.example.com", "http://storage:9000", "storage.publicEndpoint"},
+		{"empty internal endpoint", "", "https://s3.example.com", "storage.endpoint"},
+		{"empty public endpoint", "https://s3.example.com", "", "storage.publicEndpoint"},
+		{"missing host", "https://", "https://s3.example.com", "storage.endpoint"},
+		{"missing scheme", "s3.example.com", "https://s3.example.com", "storage.endpoint"},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := base
+			cfg.Storage.Bucket = "secondadmin-prod"
+			cfg.Storage.Endpoint = tc.endpoint
+			cfg.Storage.PublicEndpoint = tc.publicEndpoint
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.wantField) {
+				t.Fatalf("expected error mentioning %s, got %v", tc.wantField, err)
+			}
+		})
+	}
+
+	// staging 环境仍允许内置 local-s3 使用明文 HTTP
+	stg := base
+	stg.Environment = "staging"
+	stg.Storage.Bucket = "secondadmin"
+	stg.Storage.Endpoint = "http://storage:9000"
+	stg.Storage.PublicEndpoint = "http://127.0.0.1:9000"
+	if err := stg.Validate(); err != nil {
+		t.Fatalf("staging with local-s3 http endpoints should pass: %v", err)
+	}
+}

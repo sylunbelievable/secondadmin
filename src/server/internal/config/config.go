@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -427,6 +428,16 @@ func (c Config) Validate() error {
 		}
 	}
 
+	// 生产环境启用对象存储时，内网与浏览器预签名端点均必须为合法 HTTPS 地址，防止 HTTPS 页面直传明文 HTTP 失败或泄漏凭证
+	if c.Environment == "prod" && strings.TrimSpace(c.Storage.Bucket) != "" {
+		if err := validateHTTPSURL("storage.endpoint", c.Storage.Endpoint); err != nil {
+			return err
+		}
+		if err := validateHTTPSURL("storage.publicEndpoint", c.Storage.PublicEndpoint); err != nil {
+			return err
+		}
+	}
+
 	for _, raw := range c.HTTP.TrustedProxies {
 		entry := strings.TrimSpace(raw)
 		if entry == "" {
@@ -439,6 +450,19 @@ func (c Config) Validate() error {
 		} else if _, err := netip.ParseAddr(entry); err != nil {
 			return fmt.Errorf("invalid trusted proxy IP %q: %w", entry, err)
 		}
+	}
+	return nil
+}
+
+// validateHTTPSURL 校验配置项是否为带有效主机的 HTTPS URL。
+func validateHTTPSURL(field, raw string) error {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fmt.Errorf("%s must be a valid https URL in prod when storage.bucket is set", field)
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || strings.TrimSpace(u.Hostname()) == "" {
+		return fmt.Errorf("%s must use https scheme with a valid host, got %q", field, raw)
 	}
 	return nil
 }

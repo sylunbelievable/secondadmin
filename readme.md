@@ -15,7 +15,7 @@ SecondAdmin v2 是一个企业级、多租户管理后台脚手架（`refactor/v
 - **异步任务与事件总线**：基于 **NATS Server 2.14+ / JetStream**，包含 `JOBS`（WorkQueue，开启消息调度）、`EVENTS`（Limits）、`DLQ`（Limits）与 `ADVISORIES` 流；可靠投递采用 **Transactional Outbox**（`sys_outbox_events`）与 Inbox 去重，失败任务进入 `DLQ` 并支持授权重放。
 - **雪花主键**：`bwmarrin/snowflake`，支持静态节点 `ID_WORKER_ID` 或 Redis 租约动态抢占（`ID_USE_REDIS_LEASE=true`），多实例部署不冲突。
 - **纯 SPA 前端**：Vite 8 + React 19，**Bun 1.5+** 唯一包管理器；**Ant Design 6** + `@ant-design/icons` + `dayjs` 为唯一 UI 体系，使用原生 CSS Variables（`--ant-*`）与 CSS Modules，内置亮/暗主题，不引入第二套 UI 体系、无头组件库或 SSR；路由/服务端状态/虚拟滚动使用 **TanStack Router / Query / Virtual**（devtools 仅 DEV 懒加载），客户端界面状态使用 **Zustand 5**，校验使用 **Zod 4**，代码检查与格式化统一 **Biome 2**，测试使用 Vitest + Testing Library。
-- **生产单网关部署**：`deploy/compose.yaml` + `staging`/`prod` overlay，单一 `gateway`（nginx）同源提供 SPA 静态资源并转发 `/api`、`/healthz`、`/readyz`；内置 `observability` profile 提供 Prometheus 抓取、告警规则与面板。
+- **生产单网关部署**：`deploy/compose.yaml` + `staging`/`prod` overlay，单一 `gateway`（非特权 Nginx）同源提供 SPA 静态资源并转发 `/api/` 与 `/healthz`（`/readyz`、`/metrics` 仅限容器内网访问，公网返回 404）；内置 `observability` profile 提供 Prometheus 抓取与告警规则（可对接外部 Grafana）。
 - **持续集成**：GitHub Actions 在 Go 1.27.5 与 Bun 环境下执行 `go vet`、双引擎一致性测试、OpenAPI 确定性检查、PG17 + `pgvector` + NATS + S3 集成测试、SDK 漂移校验、Biome、TypeScript、Vitest、SPA 构建及零 devtools 产物校验。
 
 ---
@@ -35,13 +35,14 @@ SecondAdmin v2 是一个企业级、多租户管理后台脚手架（`refactor/v
   Worker ── JetStream 消费 / Outbox 中继 / 文件 GC
 
 生产部署（单网关）：
-  客户端 ── HTTP ──▶ gateway (nginx, 单一入口 HTTP_PORT)
-                        ├── /                 ──▶ SPA 静态资源
-                        ├── /api/             ──▶ api (:8080)
-                        └── /healthz /readyz  ──▶ api (:8080)
+  客户端 ── HTTP/HTTPS ──▶ gateway (非特权 nginx, 单一入口 HTTP_PORT)
+                             ├── /                  ──▶ SPA 静态资源
+                             ├── /api/              ──▶ api (:8080)
+                             ├── /healthz           ──▶ 网关探活（200）
+                             └── /readyz /metrics   ──▶ 对外返回 404（仅内网访问）
   api    ──▶ PostgreSQL 17 + pgvector / Redis 7 / NATS 2.14+ / S3 兼容对象存储
-  worker ──▶ JetStream 消费 / Outbox 中继 / 文件 GC（同样暴露 /metrics）
-  observability profile ──▶ Prometheus 抓取 api/worker /metrics、告警规则与 Grafana 面板
+  worker ──▶ JetStream 消费 / Outbox 中继 / 文件 GC（同样在内网暴露 /metrics 与 /readyz）
+  observability profile ──▶ Prometheus 抓取 api/worker /metrics 并加载告警规则（可对接外部 Grafana）
 ```
 
 ### 2.2 目录结构
