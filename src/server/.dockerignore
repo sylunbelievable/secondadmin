@@ -1,5 +1,5 @@
 .git
 .DS_Store
 docs
-migrations
+# migrations 目录通过 go:embed 编译进二进制，禁止排除
 **/*_test.go

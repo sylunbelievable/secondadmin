@@ -1,0 +1,62 @@
+# SecondAdmin 告警规则：指标名称与 internal/pkg/metrics/metrics.go 保持一致
+groups:
+  - name: secondadmin.rules
+    rules:
+      # 只读副本健康度降为 0，说明副本已被摘除或探测失败
+      - alert: SecondAdminReplicaUnhealthy
+        expr: secondadmin_db_replica_healthy == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL 只读副本不健康"
+          description: "副本 {{ $labels.replica }} 健康状态为 0 已持续 1 分钟，请检查复制链路与网络。"
+
+      # 读请求回退到主库的速率持续大于 0，可能引发主库压力上升
+      - alert: SecondAdminReplicaFallbackSpike
+        expr: rate(secondadmin_db_replica_fallback_total[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "读请求回退主库速率异常"
+          description: "副本回退原因 {{ $labels.reason }} 的 5 分钟回退速率大于 0，已持续 2 分钟。"
+
+      # 事务性 Outbox 待发布事件积压超过阈值，提示 NATS 或 Relay 异常
+      - alert: SecondAdminOutboxBacklog
+        expr: secondadmin_queue_outbox_pending_events > 100
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox 待发布事件积压"
+          description: "待发布 Outbox 事件数 {{ $value }} 已超过 100 并持续 2 分钟，请检查 Worker 与 NATS 状态。"
+
+      # HTTP 5xx 占比超过 2%，提示接口大面积异常
+      - alert: SecondAdminHighHTTP5xxRate
+        expr: |
+          (
+            sum(rate(secondadmin_http_requests_total{status=~"5.."}[5m]))
+            /
+            sum(rate(secondadmin_http_requests_total[5m]))
+          ) > 0.02
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "HTTP 5xx 比例过高"
+          description: "最近 5 分钟 HTTP 5xx 响应占比为 {{ $value | humanizePercentage }}，已持续 2 分钟。"
+
+      # P99 请求延迟超过 1 秒，提示接口性能退化
+      - alert: SecondAdminHighHTTPLatencyP99
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(secondadmin_http_request_duration_seconds_bucket[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "HTTP P99 延迟过高"
+          description: "最近 5 分钟 HTTP P99 延迟为 {{ $value | humanizeDuration }}，已超过 1 秒并持续 5 分钟。"

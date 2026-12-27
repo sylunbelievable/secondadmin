@@ -1,6 +1,8 @@
+# 本地开发依赖：PostgreSQL 17 + pgvector、Redis 7、NATS JetStream、Silo S3 兼容存储
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     environment:
       POSTGRES_DB: secondadmin
       POSTGRES_USER: secondadmin
@@ -17,6 +19,9 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    # 本地开启 AOF 持久化，便于复现会话与租约行为
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "6379:6379"
     volumes:
@@ -27,6 +32,43 @@ services:
       timeout: 3s
       retries: 10
 
+  nats:
+    image: nats:2.14-alpine
+    restart: unless-stopped
+    # 开启 JetStream 并通过 8222 暴露监控与健康检查端点
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  storage:
+    image: ${S3_IMAGE:-pgsty/silo:RELEASE.2026-08-06T00-00-00Z}
+    restart: unless-stopped
+    # 兼容 S3 协议的对象存储服务，9000 为 S3 API，9001 为控制台
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   postgres_data:
   redis_data:
+  nats_data:
+  storage_data:

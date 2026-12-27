@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 后端单元测试、四二进制构建、双引擎一致性与 OpenAPI 确定性校验
   server-unit:
     name: Server unit tests (Go 1.27.5)
     runs-on: ubuntu-latest
@@ -37,9 +38,10 @@ jobs:
       - name: Unit tests
         run: go test -race ./...
 
-      - name: Build binaries
+      - name: Build all binaries
         run: |
           go build -trimpath -o /tmp/secondadmin-server ./cmd/server
+          go build -trimpath -o /tmp/secondadmin-worker ./cmd/worker
           go build -trimpath -o /tmp/secondadmin-cli ./cmd/cli
           go build -trimpath -o /tmp/secondadmin-healthcheck ./cmd/healthcheck
 
@@ -60,8 +62,9 @@ jobs:
           go run ./cmd/server --export-openapi "$out"
           diff -u docs/openapi.json "$out"
 
+  # 后端集成测试：PostgreSQL 17 + pgvector、Redis 7、NATS JetStream 与 Silo S3
   server-integration:
-    name: Server integration tests (PostgreSQL 17 + pgvector)
+    name: Server integration tests (PostgreSQL + Redis + NATS + S3)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -77,9 +80,31 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     defaults:
       run:
         working-directory: src/server
+    env:
+      TEST_PG_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/secondadmin?sslmode=disable
+      TEST_REDIS_ADDR: 127.0.0.1:6379
+      AUTH_TEST_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/auth_test?sslmode=disable
+      AUTH_TEST_REDIS: 127.0.0.1:6379
+      SYSTEM_TEST_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/system_modules_test?sslmode=disable
+      SYSTEM_TEST_APP_DSN: postgres://system_test:test@127.0.0.1:5432/system_modules_test?sslmode=disable
+      TEST_FILE_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/files?sslmode=disable
+      TEST_FILE_DSN: postgres://file_app:test@127.0.0.1:5432/files?sslmode=disable
+      TEST_FILE_ENDPOINT: http://127.0.0.1:9000
+      TEST_FILE_NATS: nats://127.0.0.1:4222
+      TEST_NATS_URL: nats://127.0.0.1:4222
+      QUEUE_DOCKER_TEST: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -90,32 +115,49 @@ jobs:
           go-version: '1.27.5'
           cache-dependency-path: src/server/go.sum
 
-      - name: Integration tests
-        env:
-          TEST_PG_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/secondadmin?sslmode=disable
-          QUEUE_DOCKER_TEST: '1'
-          TEST_FILE_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/files?sslmode=disable
-          TEST_FILE_DSN: postgres://file_app:test@127.0.0.1:5432/files?sslmode=disable
-          TEST_FILE_ENDPOINT: http://127.0.0.1:9000
-          TEST_FILE_NATS: nats://127.0.0.1:4222
-          TEST_NATS_URL: nats://127.0.0.1:4222
+      - name: Prepare isolated test databases and roles
         run: |
-          psql "$TEST_PG_ADMIN_DSN" -c 'CREATE DATABASE files'
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE ROLE file_app LOGIN PASSWORD 'test'"
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE auth_test"
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE system_modules_test"
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE files"
           psql "$TEST_FILE_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "
-            CREATE ROLE file_app LOGIN PASSWORD 'test';
             ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO file_app"
-          trap 'docker rm -fv file-storage file-nats' EXIT
-          docker run -d --name file-nats -p 127.0.0.1:4222:4222 nats:2.14-alpine -js
-          docker run -d --name file-storage -p 127.0.0.1:9000:9000 \
+
+      - name: Start ephemeral NATS JetStream and Silo S3
+        run: |
+          docker run -d --name ci-nats -p 127.0.0.1:4222:4222 -p 127.0.0.1:8222:8222 \
+            nats:2.14-alpine -js -sd /data -m 8222
+          docker run -d --name ci-storage -p 127.0.0.1:9000:9000 \
             -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin \
             pgsty/silo:RELEASE.2026-08-06T00-00-00Z server /data
-          curl --retry 10 --retry-connrefused -fsS "$TEST_FILE_ENDPOINT/minio/health/ready"
-          go test -race -v ./internal/pkg/db/... ./internal/pkg/vector/... ./internal/pkg/storage/... \
-            ./internal/pkg/authz/... ./internal/pkg/queue/... ./internal/modules/job/... \
-            ./internal/modules/file/... ./internal/modules/tenant/...
+          curl --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -fsS http://127.0.0.1:8222/healthz
+          curl --retry 20 --retry-connrefused --retry-delay 2 --max-time 5 -fsS "$TEST_FILE_ENDPOINT/minio/health/ready"
 
+      - name: Run all integration packages
+        run: |
+          go test -race -v \
+            ./internal/pkg/db/... \
+            ./internal/pkg/vector/... \
+            ./internal/pkg/storage/... \
+            ./internal/pkg/authz/... \
+            ./internal/pkg/queue/... \
+            ./internal/pkg/idgen/... \
+            ./internal/modules/auth/... \
+            ./internal/modules/tenant/... \
+            ./internal/modules/user/... \
+            ./internal/modules/role/system/... \
+            ./internal/modules/file/... \
+            ./internal/modules/job/... \
+            ./cmd/cli/...
+
+      - name: Cleanup ephemeral containers
+        if: always()
+        run: docker rm -fv ci-nats ci-storage || true
+
+  # 前端契约、规范、类型、测试、构建与架构红线守卫
   web-check:
-    name: Web typecheck (Bun)
+    name: Web checks (Bun)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -130,7 +172,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: 校验生成的接口客户端
+      - name: 校验生成的接口客户端零漂移
         run: |
           bun run api:generate && git diff --exit-code src/api/generated
           test -z "$(git ls-files --others --exclude-standard src/api/generated)"
@@ -151,3 +193,49 @@ jobs:
         run: |
           bun run build
           ! grep -rnE 'tanstack-query-devtools|tanstack-router-devtools|TanStackRouterDevtools|ReactQueryDevtools' dist/
+
+      - name: Dependency and architecture guards
+        run: |
+          # 禁止 "latest" / "*" 等漂移版本
+          ! grep -nE ':[[:space:]]*"(latest|\*)"' package.json
+          # 禁止 Tailwind、无头组件库、其他图标库、第二套 UI 体系及非白名单 TanStack 包
+          ! grep -nE '"(tailwindcss|@tailwindcss/[^"]+|radix-ui|@radix-ui/[^"]+|lucide-react|@ant-design/pro-components|@ant-design/v5-patch-for-react-19|@tanstack/react-table|@tanstack/react-form|@tanstack/react-store|@tanstack/react-pacer|@tanstack/react-db|@tanstack/react-devtools|@tanstack/react-start|@tanstack/start|@mui/[^"]+|@chakra-ui/[^"]+|@mantine/[^"]+|bootstrap|element-plus|@arco-design/[^"]+)"[[:space:]]*:' package.json
+          # 仓库仅允许保留 Bun 锁文件
+          test ! -e package-lock.json
+          test ! -e pnpm-lock.yaml
+          test ! -e yarn.lock
+          # 禁止在业务源码中硬编码十六进制颜色（生成目录除外）
+          ! grep -rnE '#[0-9a-fA-F]{3,8}\b' src --include='*.ts' --include='*.tsx' --include='*.css' --exclude-dir=generated
+
+  # 部署配置与镜像构建校验
+  deploy-check:
+    name: Deploy configuration check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Compose configurations
+        run: |
+          docker compose -f deploy/docker-compose.yml config --quiet
+          docker compose --env-file deploy/.env.staging.example -f deploy/compose.yaml -f deploy/compose.staging.yaml config --quiet
+          docker compose --env-file deploy/.env.prod.example -f deploy/compose.yaml -f deploy/compose.prod.yaml config --quiet
+
+      - name: Validate Nginx gateway config
+        run: |
+          docker run --rm --add-host api:127.0.0.1 \
+            -v "$PWD/deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            nginxinc/nginx-unprivileged:1.30-alpine nginx -t
+
+      - name: Validate Prometheus config and alert rules
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
+            -v "$PWD/deploy/alerts.yml:/etc/prometheus/alerts.yml:ro" \
+            --entrypoint promtool prom/prometheus:v3.2.1 check config /etc/prometheus/prometheus.yml
+
+      - name: Build server Docker image
+        run: docker build -f src/server/Dockerfile -t secondadmin-api:ci src/server
+
+      - name: Build gateway Docker image
+        run: docker build -f deploy/Dockerfile.gateway -t secondadmin-gateway:ci .

@@ -1,0 +1,21 @@
+# Prometheus 抓取配置：在 Docker 内网直接抓取 API 与 Worker 的 /metrics 端点
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# 加载告警规则文件
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # 后端 API：HTTP 指标、数据库副本健康度、Outbox 积压等
+  - job_name: secondadmin-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8080"]
+
+  # 异步 Worker：Outbox 转发与队列指标
+  - job_name: secondadmin-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["worker:8081"]

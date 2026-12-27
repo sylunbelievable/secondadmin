@@ -1,4 +1,14 @@
+# staging 环境覆盖：显式锁定 APP_ENV，并仅在回环地址暴露数据库与 NATS 监控端口便于调试
 services:
   api:
     environment:
       APP_ENV: staging
+  worker:
+    environment:
+      APP_ENV: staging
+  postgres:
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+  nats:
+    ports:
+      - "127.0.0.1:${NATS_MONITOR_PORT:-8222}:8222"
