@@ -22,8 +22,8 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) != 2 || args[0] != "migrate" || (args[1] != "up" && args[1] != "down" && args[1] != "status") {
-		return errors.New("usage: cli migrate up|down|status")
+	if len(args) == 0 {
+		return errors.New("usage: cli <migrate up|down|status | bootstrap>")
 	}
 	dsn, err := config.ResolveWriteDSNFromEnv("")
 	if err != nil {
@@ -32,5 +32,18 @@ func run(ctx context.Context, args []string) error {
 	if dsn == "" {
 		return errors.New("DB_WRITE_DSN required")
 	}
-	return db.Migrate(ctx, dsn, args[1])
+	switch args[0] {
+	case "migrate":
+		if len(args) != 2 || (args[1] != "up" && args[1] != "down" && args[1] != "status") {
+			return errors.New("usage: cli migrate up|down|status")
+		}
+		return db.Migrate(ctx, dsn, args[1])
+	case "bootstrap":
+		if len(args) != 1 {
+			return errors.New("usage: cli bootstrap")
+		}
+		return bootstrap(ctx, dsn, bootstrapOptionsFromEnv())
+	default:
+		return errors.New("usage: cli <migrate up|down|status | bootstrap>")
+	}
 }

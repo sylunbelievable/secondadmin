@@ -19,7 +19,7 @@ import (
 func TestServer(t *testing.T) {
 	for _, engine := range []string{"gin", "iris14"} {
 		c := config.Config{Environment: "dev", HTTP: config.HTTP{Engine: engine, RequestTimeout: time.Second, MaxBodyBytes: 128}}
-		reg, err := operations(c)
+		reg, err := operations(c, appDeps{ExportOnly: true})
 		if err != nil {
 			t.Fatal(err)
 		}

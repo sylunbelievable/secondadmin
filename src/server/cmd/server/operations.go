@@ -2,39 +2,182 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"time"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	apimod "github.com/sylunbelievable/secondadmin/server/internal/modules/api"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/dictionary"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/menu"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/role"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/user"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/authz"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
+	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
 
-var info = httpapi.OpenAPIInfo{Title: "SecondAdmin API", Version: "1.0.0"}
+var info = httpapi.OpenAPIInfo{Title: "SecondAdmin API", Version: "2.0.0"}
 
+// Ping 表示系统健康与运行引擎状态响应。
 type Ping struct {
 	Status      string `json:"status"`
 	Engine      string `json:"engine"`
 	Environment string `json:"environment"`
 }
 
+// EchoInput 表示系统回显契约测试入参。
 type EchoInput struct {
 	ID      uint64 `path:"id"`
 	Message string `json:"message" required:"true"`
 }
 
+// Echo 表示系统回显契约测试响应。
 type Echo struct {
 	ID      uint64 `json:"id,string"`
 	Message string `json:"message"`
 }
 
-func operations(c config.Config) (*httpapi.Registry, error) {
+// appDeps 汇总路由装配所需的业务与基础设施依赖；在仅导出 OpenAPI 模式下可为空。
+type appDeps struct {
+	DB         *db.DB
+	IDs        *idgen.Generator
+	Auth       *auth.Service
+	Tenant     *tenant.Service
+	Authorizer *authz.Authorizer
+	AuditSink  *audit.OperationLogSink
+	ExportOnly bool
+}
+
+// operations 注册全部 HTTP 契约路由与对应访问级别中间件。
+func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 	reg := httpapi.NewRegistry()
-	err := httpapi.HandleNoInput(reg, httpapi.Operation{ID: "systemPing", Method: "GET", Path: "/api/v1/system/ping", Access: httpapi.AccessPublic, Summary: "Report server status", Tags: []string{"system"}}, func(context.Context) (Ping, error) {
-		return Ping{"ok", c.HTTP.Engine, c.Environment}, nil
-	})
-	if err != nil {
+
+	if deps.ExportOnly {
+		// 仅导出 OpenAPI 契约时挂载占位中间件，确保满足非公开路由强制声明中间件的启动不变量。
+		noop := func(next http.Handler) http.Handler { return next }
+		reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{noop}
+		reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{noop}
+		reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{noop}
+	} else {
+		tenantAuth := deps.Auth.TenantAuthMiddleware()
+		platformAuth := deps.Auth.PlatformAuthMiddleware()
+		opAudit := operationLogMiddleware(deps.AuditSink, c.HTTP.Engine)
+
+		reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{tenantAuth, opAudit}
+		reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{tenantAuth, opAudit, auth.CasbinMiddleware(deps.Authorizer)}
+		reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{platformAuth}
+	}
+
+	// 系统基础契约端点
+	if err := httpapi.HandleNoInput(reg, httpapi.Operation{
+		ID:      "systemPing",
+		Method:  "GET",
+		Path:    "/api/v1/system/ping",
+		Access:  httpapi.AccessPublic,
+		Summary: "查询服务运行状态与当前 HTTP 引擎",
+		Tags:    []string{"system"},
+	}, func(context.Context) (Ping, error) {
+		return Ping{Status: "ok", Engine: c.HTTP.Engine, Environment: c.Environment}, nil
+	}); err != nil {
 		return nil, err
 	}
-	err = httpapi.Handle(reg, httpapi.Operation{ID: "systemEcho", Method: "POST", Path: "/api/v1/system/echo/{id}", Access: httpapi.AccessPublic, Summary: "Echo a message", Tags: []string{"system"}}, func(ctx context.Context, in EchoInput) (Echo, error) {
-		return Echo{in.ID, in.Message}, nil
-	})
-	return reg, err
+	if err := httpapi.Handle(reg, httpapi.Operation{
+		ID:      "systemEcho",
+		Method:  "POST",
+		Path:    "/api/v1/system/echo/{id}",
+		Access:  httpapi.AccessPublic,
+		Summary: "校验路径 uint64 参数与请求体编解码",
+		Tags:    []string{"system"},
+	}, func(ctx context.Context, in EchoInput) (Echo, error) {
+		return Echo{ID: in.ID, Message: in.Message}, nil
+	}); err != nil {
+		return nil, err
+	}
+
+	// 认证与平台租户控制面路由
+	authSvc := deps.Auth
+	if authSvc == nil {
+		authSvc = auth.NewService(c.Auth, nil, nil, nil)
+	}
+	if err := authSvc.RegisterRoutes(reg); err != nil {
+		return nil, err
+	}
+	tenantSvc := deps.Tenant
+	if tenantSvc == nil {
+		tenantSvc = tenant.NewService(nil, nil, nil)
+	}
+	if err := tenantSvc.RegisterRoutes(reg); err != nil {
+		return nil, err
+	}
+
+	// 租户 RBAC 与系统业务模块路由
+	var revoker user.SessionRevoker
+	if deps.Auth != nil {
+		revoker = deps.Auth
+	}
+	if err := user.Register(reg, deps.DB, deps.IDs, revoker); err != nil {
+		return nil, err
+	}
+	if err := role.Register(reg, deps.DB, deps.IDs); err != nil {
+		return nil, err
+	}
+	if err := menu.Register(reg, deps.DB, deps.IDs); err != nil {
+		return nil, err
+	}
+	if err := apimod.Register(reg, deps.DB, deps.IDs); err != nil {
+		return nil, err
+	}
+	if err := dictionary.Register(reg, deps.DB, deps.IDs); err != nil {
+		return nil, err
+	}
+	if err := audit.Register(reg, deps.DB); err != nil {
+		return nil, err
+	}
+	return reg, nil
+}
+
+// operationLogMiddleware 在租户认证通过后异步记录写操作审计日志，不阻塞业务请求。
+func operationLogMiddleware(sink *audit.OperationLogSink, engine string) httpapi.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sink == nil || r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+				next.ServeHTTP(w, r)
+				return
+			}
+			start := time.Now()
+			rw, ok := w.(httpapi.ResponseWriter)
+			if !ok {
+				rw = httpapi.NewResponseWriter(w)
+			}
+			next.ServeHTTP(rw, r)
+			p, ok := auth.PrincipalFromContext(r.Context())
+			if !ok || p.IsPlatformAdmin || p.TenantID == 0 {
+				return
+			}
+			sink.TryWrite(audit.Record{
+				AuditRecord: middleware.AuditRecord{
+					RequestID: logger.RequestIDFromContext(r.Context()),
+					Engine:    engine,
+					Method:    r.Method,
+					Route:     r.Pattern,
+					ClientIP:  middleware.ClientIPFromContext(r.Context()),
+					Status:    rw.Status(),
+					Bytes:     rw.BytesWritten(),
+					Duration:  time.Since(start),
+				},
+				TenantID:             p.TenantID,
+				UserID:               p.UserID,
+				ActorPlatformAdminID: p.ActorPlatformAdminID,
+				Username:             p.Username,
+				Path:                 r.URL.Path,
+				CreatedAt:            time.Now(),
+			})
+		})
+	}
 }

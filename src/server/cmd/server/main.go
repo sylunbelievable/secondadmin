@@ -8,22 +8,33 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/nats-io/nats.go"
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/authz"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
 
+// ReadyCheck 定义 /readyz 依赖就绪检查函数。
 type ReadyCheck func(context.Context) error
 
+// handler 组装可替换双引擎路由、健康探针、Prometheus 指标与统一外层中间件链。
 func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics.Registry, ready *atomic.Bool, checks []ReadyCheck) (http.Handler, error) {
 	build, err := httpapi.SelectEngine(cfg.Engine)
 	if err != nil {
@@ -32,24 +43,25 @@ func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics
 	if m == nil {
 		m = metrics.NewRegistry()
 	}
-	health := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
+	health := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
 	readiness := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !ready.Load() {
-			http.Error(w, "not ready", 503)
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
 			return
 		}
 		for _, check := range checks {
 			if check(r.Context()) != nil {
-				http.Error(w, "not ready", 503)
+				http.Error(w, "not ready", http.StatusServiceUnavailable)
 				return
 			}
 		}
-		w.WriteHeader(200)
+		w.WriteHeader(http.StatusOK)
 	})
 	routes := append(reg.Routes(),
-		httpapi.Route{Method: "GET", Path: "/healthz", H: health},
-		httpapi.Route{Method: "GET", Path: "/readyz", H: readiness},
-		httpapi.Route{Method: "GET", Path: "/metrics", H: m.Handler()})
+		httpapi.Route{Method: http.MethodGet, Path: "/healthz", H: health},
+		httpapi.Route{Method: http.MethodGet, Path: "/readyz", H: readiness},
+		httpapi.Route{Method: http.MethodGet, Path: "/metrics", H: m.Handler()},
+	)
 	h, err := build(routes)
 	if err != nil {
 		return nil, err
@@ -65,10 +77,10 @@ func main() {
 }
 
 func run() error {
-	export := flag.String("export-openapi", "", "write OpenAPI JSON and exit")
+	export := flag.String("export-openapi", "", "导出 OpenAPI 3.1 JSON 文档并退出")
 	flag.Parse()
 	if *export != "" {
-		reg, err := operations(config.Config{})
+		reg, err := operations(config.Config{}, appDeps{ExportOnly: true})
 		if err != nil {
 			return err
 		}
@@ -76,8 +88,9 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(*export, doc, 0644)
+		return os.WriteFile(*export, doc, 0o644)
 	}
+
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -87,34 +100,149 @@ func run() error {
 		return err
 	}
 	defer log.Sync()
-	reg, err := operations(cfg)
-	if err != nil {
-		return err
-	}
+
 	m := metrics.NewRegistry()
+
+	// 1. 初始化 PostgreSQL 17 + pgvector 业务连接池（挂载全量租户表防串租守卫）
 	initCtx, initCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	database, err := db.OpenDatabase(initCtx, cfg.Database, db.WithLogger(log), db.WithMetrics(m))
+	database, err := db.OpenDatabase(initCtx, cfg.Database,
+		db.WithLogger(log),
+		db.WithMetrics(m),
+		db.WithTenantTables(db.TenantTableNames()),
+	)
 	initCancel()
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() {
 		if closeErr := database.Close(); closeErr != nil {
-			log.Error("close database failed", zap.Error(closeErr))
+			log.Error("关闭数据库连接池失败", zap.Error(closeErr))
 		}
 	}()
-	var ready atomic.Bool
-	c := cfg.HTTP
-	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{database.PingPrimary})
+
+	// 2. 初始化 Redis 7 会话与缓存连接并执行启动探活
+	if strings.TrimSpace(cfg.Redis.Addr) == "" {
+		return errors.New("redis.addr (REDIS_ADDR) is required")
+	}
+	rdb := redis.NewClient(&redis.Options{
+		Addr:     cfg.Redis.Addr,
+		Password: cfg.Redis.Password,
+		DB:       cfg.Redis.Database,
+	})
+	defer func() {
+		if closeErr := rdb.Close(); closeErr != nil {
+			log.Error("关闭 Redis 连接失败", zap.Error(closeErr))
+		}
+	}()
+	pingCtx, pingCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := rdb.Ping(pingCtx).Err(); err != nil {
+		pingCancel()
+		return fmt.Errorf("ping redis: %w", err)
+	}
+	pingCancel()
+
+	// 3. 初始化雪花算法主键生成器（支持静态节点或 Redis 租约动态抢占）
+	var ids *idgen.Generator
+	if cfg.ID.UseRedisLease {
+		leaseCtx, leaseCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ids, err = idgen.NewWithRedisLease(leaseCtx, rdb, cfg.ID.LeaseTTL, log)
+		leaseCancel()
+	} else {
+		ids, err = idgen.NewStatic(cfg.ID.WorkerID)
+	}
 	if err != nil {
+		return fmt.Errorf("init idgen: %w", err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if closeErr := ids.Close(closeCtx); closeErr != nil {
+			log.Error("释放雪花节点租约失败", zap.Error(closeErr))
+		}
+	}()
+
+	// 4. 初始化 Casbin Domains 授权器并从主库加载一致快照
+	authorizer := authz.NewAuthorizer(authz.PrimaryDBStore{DB: database})
+	reloadCtx, reloadCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := authorizer.Reload(reloadCtx); err != nil {
+		reloadCancel()
+		return fmt.Errorf("initial authz reload: %w", err)
+	}
+	reloadCancel()
+
+	// 5. 连接 NATS JetStream（API 端支持短暂降级：若 NATS 暂不可达仍可通过 Outbox + 定时校准运行）
+	var natsClient *queue.Client
+	var natsConn *nats.Conn
+	if strings.TrimSpace(cfg.NATS.URL) != "" {
+		natsCtx, natsCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		nc, natsErr := queue.Connect(natsCtx, cfg.NATS, log)
+		if natsErr != nil {
+			log.Warn("NATS 暂不可用，API 将以降级模式运行（依赖 Outbox 与周期权限校准）", zap.Error(natsErr))
+		} else {
+			if topoErr := nc.EnsureTopology(natsCtx); topoErr != nil {
+				log.Warn("初始化 JetStream 拓扑失败，稍后由 Worker 重试", zap.Error(topoErr))
+			}
+			natsClient = nc
+			natsConn = nc.Conn()
+		}
+		natsCancel()
+	}
+
+	syncCtx, syncCancel := context.WithCancel(context.Background())
+	if err := authorizer.StartSync(syncCtx, natsConn, 30*time.Second); err != nil {
+		syncCancel()
+		return fmt.Errorf("start authz sync: %w", err)
+	}
+
+	// 6. 装配业务服务、异步操作审计队列与全部路由
+	auditSink := audit.NewOperationLogSink(database, ids, 1024)
+	authSvc := auth.NewService(cfg.Auth, database, rdb, ids)
+	tenantSvc := tenant.NewService(database, ids, authSvc)
+
+	reg, err := operations(cfg, appDeps{
+		DB:         database,
+		IDs:        ids,
+		Auth:       authSvc,
+		Tenant:     tenantSvc,
+		Authorizer: authorizer,
+		AuditSink:  auditSink,
+	})
+	if err != nil {
+		syncCancel()
+		authorizer.Wait()
+		_ = auditSink.Close()
 		return err
 	}
-	srv := &http.Server{Addr: c.Addr, Handler: h, ReadHeaderTimeout: c.ReadHeaderTimeout, ReadTimeout: c.ReadTimeout, WriteTimeout: c.WriteTimeout, IdleTimeout: c.IdleTimeout}
+
+	// /readyz 仅强检主库 PG 与 Redis，从库故障或 NATS 短暂抖动不拖垮 API 就绪探针
+	redisReady := func(ctx context.Context) error {
+		c, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return rdb.Ping(c).Err()
+	}
+	var ready atomic.Bool
+	c := cfg.HTTP
+	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{database.PingPrimary, redisReady})
+	if err != nil {
+		syncCancel()
+		authorizer.Wait()
+		_ = auditSink.Close()
+		return err
+	}
+
+	srv := &http.Server{
+		Addr:              c.Addr,
+		Handler:           h,
+		ReadHeaderTimeout: c.ReadHeaderTimeout,
+		ReadTimeout:       c.ReadTimeout,
+		WriteTimeout:      c.WriteTimeout,
+		IdleTimeout:       c.IdleTimeout,
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan error, 1)
 	ready.Store(true)
-	log.Info("http server starting",
+	log.Info("HTTP 服务启动",
 		zap.String("engine", c.Engine),
 		zap.String("addr", c.Addr),
 		zap.String("db_mode", database.Mode()),
@@ -123,18 +251,32 @@ func run() error {
 	go func() { done <- srv.ListenAndServe() }()
 	select {
 	case err := <-done:
+		syncCancel()
+		authorizer.Wait()
+		_ = auditSink.Close()
+		if natsClient != nil {
+			_ = natsClient.Drain()
+		}
 		return err
 	case <-ctx.Done():
+		// 优雅停机顺序：撤 readiness -> 摘流等待 -> 限时 Shutdown -> 停权限同步 -> 排空审计 -> Drain NATS -> 关池
 		ready.Store(false)
 	}
 	time.Sleep(c.DrainDelay)
-	shutdown, cancel := context.WithTimeout(context.Background(), c.ShutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), c.ShutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdown); err != nil {
-		return errors.Join(err, srv.Close(), database.Close())
+	var shutdownErr error
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		shutdownErr = errors.Join(shutdownErr, err, srv.Close())
 	}
 	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
-		return errors.Join(err, database.Close())
+		shutdownErr = errors.Join(shutdownErr, err)
 	}
-	return database.Close()
+	syncCancel()
+	authorizer.Wait()
+	shutdownErr = errors.Join(shutdownErr, auditSink.Close())
+	if natsClient != nil {
+		shutdownErr = errors.Join(shutdownErr, natsClient.Drain())
+	}
+	return shutdownErr
 }

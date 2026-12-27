@@ -83,6 +83,9 @@ func (c *Client) EnsureTopology(ctx context.Context) error {
 	return nil
 }
 
+// Conn 返回底层 NATS 连接，供实例级事件订阅（如权限热重载）复用。
+func (c *Client) Conn() *nats.Conn { return c.nc }
+
 // Ping 同时检查底层连接和流服务。
 func (c *Client) Ping(ctx context.Context) error {
 	if !c.nc.IsConnected() {

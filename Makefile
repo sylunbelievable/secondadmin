@@ -1,4 +1,4 @@
-.PHONY: dev dev-iris dev-deps migrate-up migrate-down migrate-status openapi-gen openapi-check test-server test-server-integration web-dev web-build test release-check deploy-config deploy-deps deploy-migrate deploy-up deploy-down deploy-logs deploy-backup
+.PHONY: dev dev-iris dev-worker dev-deps migrate-up migrate-down migrate-status bootstrap openapi-gen openapi-check test-server test-server-integration web-dev web-build test release-check deploy-config deploy-deps deploy-migrate deploy-up deploy-down deploy-logs deploy-backup
 
 DEPLOY_ENV ?= staging
 ENV_FILE ?= deploy/.env.$(DEPLOY_ENV)
@@ -14,6 +14,9 @@ dev:
 dev-iris:
 	$(DEV_ENV) cd src/server && APP_ENV=dev HTTP_ENGINE=iris14 GOCACHE=$(GO_CACHE) go run ./cmd/server
 
+dev-worker:
+	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/worker
+
 dev-deps:
 	docker compose -f deploy/docker-compose.yml up -d postgres redis
 
@@ -25,6 +28,9 @@ migrate-down:
 
 migrate-status:
 	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/cli migrate status
+
+bootstrap:
+	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/cli bootstrap
 
 openapi-gen:
 	cd src/server && GOCACHE=$(GO_CACHE) go run ./cmd/server --export-openapi docs/openapi.json
