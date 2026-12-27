@@ -1,27 +1,31 @@
 http:
+  engine: gin
   addr: :8080
-  shutdownTimeout: 20s
+  readHeaderTimeout: 5s
+  readTimeout: 15s
+  writeTimeout: 30s
+  idleTimeout: 60s
+  requestTimeout: 10s
+  shutdownTimeout: 15s
+  drainDelay: 5s
+  maxBodyBytes: 1048576
+  trustedProxies: []
+  corsOrigins: []
 database:
-  driver: postgres
-  readWrite:
-    enabled: false
-    writerDsn: ""
-    readerDsns: []
+  writeDsn: ""
+  readDsns: []
   maxOpenConnections: 100
   maxIdleConnections: 20
   connectionMaxLifetime: 30m
+  connectionMaxIdleTime: 5m
+  probeInterval: 5s
+  probeTimeout: 1s
+  maxReplicaLagBytes: 0
+  enableRls: false
 redis:
+  addr: ""
+  password: ""
   database: 0
 log:
   level: info
   format: json
-id:
-  workerId: 0
-auth:
-  accessTokenTTL: 15m
-  refreshTokenTTL: 168h
-  maxDevices: 5
-  cookie:
-    secure: true
-    sameSite: lax
-  corsOrigins: []

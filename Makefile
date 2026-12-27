@@ -1,21 +1,48 @@
-.PHONY: dev dev-deps test web-dev web-build migrate-up migrate-down bootstrap-admin release-check deploy-config deploy-deps deploy-migrate deploy-up deploy-down deploy-logs deploy-backup
+.PHONY: dev dev-iris dev-deps migrate-up migrate-down migrate-status openapi-gen openapi-check test-server test-server-integration web-dev web-build test release-check deploy-config deploy-deps deploy-migrate deploy-up deploy-down deploy-logs deploy-backup
 
 DEPLOY_ENV ?= staging
 ENV_FILE ?= deploy/.env.$(DEPLOY_ENV)
 DEV_ENV_FILE ?= .env
 GO_CACHE ?= $(CURDIR)/.cache/go-build
+HTTP_ENGINE ?= gin
 DEV_ENV = set -a; if [ -f $(DEV_ENV_FILE) ]; then . $(DEV_ENV_FILE); else . .env.example; fi; set +a;
 COMPOSE = docker compose --env-file $(ENV_FILE) -f deploy/compose.yaml -f deploy/compose.$(DEPLOY_ENV).yaml
 
 dev:
-	$(DEV_ENV) cd src/server && go run ./cmd/server
+	$(DEV_ENV) cd src/server && APP_ENV=dev HTTP_ENGINE=$${HTTP_ENGINE:-$(HTTP_ENGINE)} GOCACHE=$(GO_CACHE) go run ./cmd/server
+
+dev-iris:
+	$(DEV_ENV) cd src/server && APP_ENV=dev HTTP_ENGINE=iris14 GOCACHE=$(GO_CACHE) go run ./cmd/server
 
 dev-deps:
 	docker compose -f deploy/docker-compose.yml up -d postgres redis
 
-test:
-	cd src/server && GOCACHE=$(GO_CACHE) go test ./...
-	cd src/web && bun run api:check && bun run typecheck && bun run test
+migrate-up:
+	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/cli migrate up
+
+migrate-down:
+	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/cli migrate down
+
+migrate-status:
+	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/cli migrate status
+
+openapi-gen:
+	cd src/server && GOCACHE=$(GO_CACHE) go run ./cmd/server --export-openapi docs/openapi.json
+
+openapi-check:
+	@tmp=$$(mktemp); trap 'rm -f "$$tmp"' EXIT; \
+	cd src/server && GOCACHE=$(GO_CACHE) go run ./cmd/server --export-openapi "$$tmp"; \
+	diff -u docs/openapi.json "$$tmp"
+
+test-server:
+	cd src/server && GOCACHE=$(GO_CACHE) go test -race ./...
+
+test-server-integration:
+	@if [ -z "$$TEST_PG_ADMIN_DSN" ]; then \
+		echo "TEST_PG_ADMIN_DSN is not set; skipping DB + vector integration tests"; \
+		exit 0; \
+	fi; \
+	cd src/server && TEST_PG_ADMIN_DSN="$$TEST_PG_ADMIN_DSN" GOCACHE=$(GO_CACHE) go test -race -v ./internal/pkg/db/... ./internal/pkg/vector/...
 
 web-dev:
 	cd src/web && bun run dev
@@ -23,16 +50,9 @@ web-dev:
 web-build:
 	cd src/web && bun run typecheck && bun run build
 
-migrate-up:
-	$(DEV_ENV) cd src/server && go run github.com/pressly/goose/v3/cmd/goose@v3.27.1 -dir migrations/$${DB_DRIVER:-postgres} $${DB_DRIVER:-postgres} "$$DB_DSN" up
+test: test-server web-build
 
-migrate-down:
-	$(DEV_ENV) cd src/server && go run github.com/pressly/goose/v3/cmd/goose@v3.27.1 -dir migrations/$${DB_DRIVER:-postgres} $${DB_DRIVER:-postgres} "$$DB_DSN" down
-
-bootstrap-admin:
-	$(DEV_ENV) cd src/server && go run ./cmd/bootstrap-admin
-
-release-check: test web-build
+release-check: test
 	docker compose --env-file deploy/.env.staging.example -f deploy/compose.yaml -f deploy/compose.staging.yaml config --quiet
 	docker compose --env-file deploy/.env.prod.example -f deploy/compose.yaml -f deploy/compose.prod.yaml config --quiet
 
@@ -43,7 +63,9 @@ deploy-deps: deploy-config
 	$(COMPOSE) up -d postgres redis
 
 deploy-migrate:
-	set -a; . $(ENV_FILE); set +a; cd src/server && go run github.com/pressly/goose/v3/cmd/goose@v3.27.1 -dir migrations/postgres postgres "postgres://secondadmin:$$POSTGRES_PASSWORD@127.0.0.1:$${POSTGRES_PORT:-5432}/secondadmin?sslmode=disable" up
+	set -a; . $(ENV_FILE); set +a; cd src/server && \
+		DB_WRITE_DSN="$${DB_WRITE_DSN:-postgres://secondadmin:$$POSTGRES_PASSWORD@127.0.0.1:$${POSTGRES_PORT:-5432}/secondadmin?sslmode=disable}" \
+		GOCACHE=$(GO_CACHE) go run ./cmd/cli migrate up
 
 deploy-up: deploy-config
 	$(COMPOSE) up -d --build

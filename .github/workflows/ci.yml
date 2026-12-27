@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - refactor/v2
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-unit:
+    name: Server unit tests (Go 1.27.5)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: src/server/go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Unit tests
+        run: go test -race ./...
+
+      - name: Build binaries
+        run: |
+          go build -trimpath -o /tmp/secondadmin-server ./cmd/server
+          go build -trimpath -o /tmp/secondadmin-cli ./cmd/cli
+          go build -trimpath -o /tmp/secondadmin-healthcheck ./cmd/healthcheck
+
+      - name: Engine parity (gin)
+        env:
+          HTTP_ENGINE: gin
+        run: go test -race ./...
+
+      - name: Engine parity (iris14)
+        env:
+          HTTP_ENGINE: iris14
+        run: go test -race ./...
+
+      - name: OpenAPI determinism
+        run: |
+          out="$(mktemp)"
+          trap 'rm -f "$out"' EXIT
+          go run ./cmd/server --export-openapi "$out"
+          diff -u docs/openapi.json "$out"
+
+  server-integration:
+    name: Server integration tests (PostgreSQL 17 + pgvector)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_DB: secondadmin
+          POSTGRES_USER: secondadmin
+          POSTGRES_PASSWORD: secondadmin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U secondadmin -d secondadmin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: src/server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: src/server/go.sum
+
+      - name: Integration tests
+        env:
+          TEST_PG_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/secondadmin?sslmode=disable
+        run: go test -race -v ./internal/pkg/db/... ./internal/pkg/vector/...
+
+  web-check:
+    name: Web typecheck (Bun)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      # Phase 3 will rebuild src/web (Vite 8 + React 19 + Ant Design 6) and enable:
+      # - bun run lint  (Biome)
+      # - bun run test
+      # - bun run build
