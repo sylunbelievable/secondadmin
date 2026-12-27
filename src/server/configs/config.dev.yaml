@@ -1,29 +1,33 @@
 http:
+  engine: gin
   addr: :8080
-  shutdownTimeout: 10s
+  readHeaderTimeout: 5s
+  readTimeout: 15s
+  writeTimeout: 30s
+  idleTimeout: 60s
+  requestTimeout: 10s
+  shutdownTimeout: 15s
+  drainDelay: 0s
+  maxBodyBytes: 1048576
+  trustedProxies: []
+  corsOrigins:
+    - http://localhost:3000
+    - http://localhost:5173
 database:
-  driver: postgres
-  readWrite:
-    enabled: false
-    writerDsn: ""
-    readerDsns: []
+  writeDsn: postgres://secondadmin:secondadmin@127.0.0.1:5432/secondadmin?sslmode=disable&TimeZone=Asia/Shanghai
+  readDsns: []
   maxOpenConnections: 20
   maxIdleConnections: 5
   connectionMaxLifetime: 30m
+  connectionMaxIdleTime: 5m
+  probeInterval: 5s
+  probeTimeout: 1s
+  maxReplicaLagBytes: 0
+  enableRls: false
 redis:
   addr: 127.0.0.1:6379
+  password: ""
   database: 0
 log:
   level: debug
   format: console
-id:
-  workerId: 0
-auth:
-  accessTokenTTL: 15m
-  refreshTokenTTL: 168h
-  maxDevices: 5
-  cookie:
-    secure: false
-    sameSite: lax
-  corsOrigins:
-    - http://localhost:3000
