@@ -1,0 +1,296 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import {
+  Alert,
+  Button,
+  DatePicker,
+  Form,
+  Input,
+  InputNumber,
+  Space,
+} from "antd";
+import dayjs, { type Dayjs } from "dayjs";
+import { useMemo, useState } from "react";
+import { z } from "zod";
+import {
+  type CreateTenantData,
+  createTenant,
+  getTenant,
+  listTenants,
+  type PlatformImpersonateData,
+  platformImpersonate,
+  type Tenant,
+  type UpdateTenantData,
+  updateTenant,
+} from "@/api/generated";
+import { DataTableCard } from "@/components/pro/DataTableCard";
+import { FormModal } from "@/components/pro/FormModal";
+import {
+  Filters,
+  recordPath,
+  requiredText,
+  StatusField,
+  statusColumn,
+  useSave,
+} from "@/features/dashboard/catalog";
+import { zodRule } from "@/lib/zodRule";
+import { resetWorkspaceSession } from "@/store/appStore";
+
+const route = getRouteApi("/_app/platform/tenants");
+const mb = 1024 * 1024;
+type Values = Pick<CreateTenantData["body"], "name" | "code" | "plan"> &
+  Pick<UpdateTenantData["body"], "status"> & {
+    storage: number;
+    expiry?: Dayjs | null;
+  };
+function TenantEditor({
+  tenant,
+  close,
+}: {
+  tenant: Tenant | null;
+  close: () => void;
+}) {
+  const initial = useMemo(
+    () => ({
+      code: tenant?.code,
+      name: tenant?.name,
+      plan: tenant?.plan ?? "standard",
+      status: tenant?.status ?? 1,
+      storage: Number(tenant?.quota?.maxStorageBytes ?? 0) / mb,
+      expiry: tenant?.expiresAt ? dayjs(tenant.expiresAt) : null,
+    }),
+    [tenant],
+  );
+  const save = useSave(
+    "tenants",
+    async ({ name, code, plan, status, storage, expiry }: Values) => {
+      const maxStorageBytes = Math.round(storage * mb);
+      if (!tenant)
+        return createTenant({
+          body: {
+            code,
+            name,
+            plan,
+            quota: { maxStorageBytes },
+            expiresAt: expiry?.toISOString(),
+          },
+          throwOnError: true,
+        });
+      const path = recordPath(tenant.id);
+      const body: UpdateTenantData["body"] = { name, plan, status };
+      if (expiry) body.expiresAt = expiry.toISOString();
+      else if (tenant.expiresAt) {
+        // @ts-expect-error 服务端用显式空值清除到期时间，生成类型遗漏了空值
+        body.expiresAt = null;
+      }
+      // 配额整包替换，仅在修改上限时读取最新用量，避免覆盖列表加载后的变化。
+      if (storage !== initial.storage) {
+        const latest = await getTenant({ path, throwOnError: true });
+        body.quota = { ...latest.data.data.quota, maxStorageBytes };
+      }
+      return updateTenant({ path, body, throwOnError: true });
+    },
+    close,
+  );
+  return (
+    <FormModal<Values>
+      title={tenant ? "编辑租户" : "新建租户"}
+      open
+      initialValues={initial}
+      onCancel={close}
+      onFinish={save.mutate}
+      confirmLoading={save.isPending}
+    >
+      <Form.Item
+        label="租户编码"
+        name="code"
+        normalize={(v: string) => v.toLowerCase()}
+        rules={
+          tenant
+            ? []
+            : [
+                requiredText,
+                zodRule(
+                  z
+                    .string()
+                    .regex(
+                      /^[a-z0-9_-]+$/,
+                      "仅支持小写字母、数字、下划线和短横线",
+                    ),
+                ),
+              ]
+        }
+      >
+        <Input disabled={!!tenant} />
+      </Form.Item>
+      <Form.Item label="租户名称" name="name" rules={[requiredText]}>
+        <Input />
+      </Form.Item>
+      <Form.Item label="套餐" name="plan" rules={[requiredText]}>
+        <Input />
+      </Form.Item>
+      <StatusField disabled={!tenant} />
+      <Form.Item
+        label="存储配额（MB，0 表示不限）"
+        name="storage"
+        rules={[
+          zodRule(
+            z
+              .number()
+              .min(0)
+              .max(Number.MAX_SAFE_INTEGER / mb),
+          ),
+        ]}
+      >
+        <InputNumber min={0} />
+      </Form.Item>
+      <Form.Item label="到期时间" name="expiry">
+        <DatePicker showTime />
+      </Form.Item>
+    </FormModal>
+  );
+}
+/** 二次验证完成后原子切换身份，令牌只保存在内存。 */
+export function ImpersonationModal({
+  tenant,
+  close,
+}: {
+  tenant: Tenant;
+  close: () => void;
+}) {
+  const client = useQueryClient();
+  const navigate = route.useNavigate();
+  const proxy = useMutation({
+    mutationFn: (
+      input: Omit<PlatformImpersonateData["body"], "targetTenantId">,
+    ) =>
+      platformImpersonate({
+        body: { ...input, targetTenantId: tenant.id },
+        throwOnError: true,
+      }),
+    onSuccess: (
+      {
+        data: {
+          data: { principal, accessToken },
+        },
+      },
+      input,
+    ) => {
+      resetWorkspaceSession(client, "tenant", {
+        token: accessToken,
+        info: {
+          tenantName: tenant.name,
+          username: principal.username,
+          reason: principal.impersonationReason ?? input.reason.trim(),
+        },
+      });
+      return navigate({ to: "/", replace: true });
+    },
+  });
+  return (
+    <FormModal
+      title={`代理登录 · ${tenant.name}`}
+      open
+      onCancel={() => {
+        if (!proxy.isPending) close();
+      }}
+      confirmLoading={proxy.isPending}
+      onFinish={proxy.mutate}
+    >
+      <Form.Item
+        name="targetUserId"
+        label="目标用户 ID"
+        rules={[
+          zodRule(z.string().regex(/^[1-9]\d{0,18}$/, "请输入有效的用户编号")),
+        ]}
+      >
+        <Input inputMode="numeric" />
+      </Form.Item>
+      <Form.Item
+        name="reason"
+        label="代理原因"
+        rules={[
+          zodRule(
+            z
+              .string()
+              .trim()
+              .refine((v) => Array.from(v).length >= 4, "原因至少 4 个字符"),
+          ),
+        ]}
+      >
+        <Input.TextArea />
+      </Form.Item>
+      <Form.Item name="password" label="平台密码" rules={[requiredText]}>
+        <Input.Password autoComplete="current-password" />
+      </Form.Item>
+      {proxy.error && <Alert type="error" title={proxy.error.message} />}
+    </FormModal>
+  );
+}
+/** 平台租户管理。 */
+export function TenantsPage() {
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const change = (next: typeof search) => void navigate({ search: next });
+  const [edit, setEdit] = useState<Tenant | null>();
+  const [proxy, setProxy] = useState<Tenant>();
+  const list = useQuery({
+    queryKey: ["tenants", search],
+    queryFn: async ({ signal }) =>
+      (await listTenants({ query: search, signal, throwOnError: true })).data
+        .data,
+  });
+  return (
+    <>
+      <DataTableCard<Tenant>
+        title="租户管理"
+        rowKey="id"
+        toolbar={
+          <Filters
+            search={search}
+            change={change}
+            create={() => setEdit(null)}
+          />
+        }
+        search={search}
+        onSearchChange={change}
+        total={list.data?.total ?? 0}
+        dataSource={list.data?.items}
+        loading={list.isPending}
+        isRefetching={list.isRefetching}
+        error={list.error}
+        onRetry={() => void list.refetch()}
+        columns={[
+          { title: "租户", dataIndex: "name" },
+          { title: "编码", dataIndex: "code" },
+          { title: "套餐", dataIndex: "plan" },
+          statusColumn,
+          {
+            title: "到期时间",
+            render: (_, t) =>
+              t.expiresAt
+                ? dayjs(t.expiresAt).format("YYYY-MM-DD HH:mm")
+                : "长期有效",
+          },
+          {
+            title: "操作",
+            render: (_, t) => (
+              <Space>
+                <Button onClick={() => setEdit(t)}>编辑</Button>
+                <Button disabled={t.status !== 1} onClick={() => setProxy(t)}>
+                  代理登录
+                </Button>
+              </Space>
+            ),
+          },
+        ]}
+      />
+      {edit !== undefined && (
+        <TenantEditor tenant={edit} close={() => setEdit(undefined)} />
+      )}
+      {proxy && (
+        <ImpersonationModal tenant={proxy} close={() => setProxy(undefined)} />
+      )}
+    </>
+  );
+}

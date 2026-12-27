@@ -1,0 +1,4 @@
+.card {
+  width: min(28rem, 94vw);
+  box-shadow: var(--ant-box-shadow-secondary);
+}

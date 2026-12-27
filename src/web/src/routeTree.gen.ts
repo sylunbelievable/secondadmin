@@ -13,6 +13,12 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as R403RouteImport } from './routes/403'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppProfileRouteImport } from './routes/_app/profile'
+import { Route as AppSystemUsersRouteImport } from './routes/_app/system/users'
+import { Route as AppSystemRolesRouteImport } from './routes/_app/system/roles'
+import { Route as AppPlatformTenantsRouteImport } from './routes/_app/platform/tenants'
+import { Route as AppPlatformMenusRouteImport } from './routes/_app/platform/menus'
+import { Route as AppPlatformApisRouteImport } from './routes/_app/platform/apis'
 
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
@@ -33,30 +39,107 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProfileRoute = AppProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemUsersRoute = AppSystemUsersRouteImport.update({
+  id: '/system/users',
+  path: '/system/users',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemRolesRoute = AppSystemRolesRouteImport.update({
+  id: '/system/roles',
+  path: '/system/roles',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformTenantsRoute = AppPlatformTenantsRouteImport.update({
+  id: '/platform/tenants',
+  path: '/platform/tenants',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformMenusRoute = AppPlatformMenusRouteImport.update({
+  id: '/platform/menus',
+  path: '/platform/menus',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformApisRoute = AppPlatformApisRouteImport.update({
+  id: '/platform/apis',
+  path: '/platform/apis',
+  getParentRoute: () => AppRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/403': typeof R403Route
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
+  '/profile': typeof AppProfileRoute
+  '/platform/apis': typeof AppPlatformApisRoute
+  '/platform/menus': typeof AppPlatformMenusRoute
+  '/platform/tenants': typeof AppPlatformTenantsRoute
+  '/system/roles': typeof AppSystemRolesRoute
+  '/system/users': typeof AppSystemUsersRoute
 }
 export interface FileRoutesByTo {
   '/403': typeof R403Route
   '/login': typeof LoginRoute
+  '/profile': typeof AppProfileRoute
   '/': typeof AppIndexRoute
+  '/platform/apis': typeof AppPlatformApisRoute
+  '/platform/menus': typeof AppPlatformMenusRoute
+  '/platform/tenants': typeof AppPlatformTenantsRoute
+  '/system/roles': typeof AppSystemRolesRoute
+  '/system/users': typeof AppSystemUsersRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/403': typeof R403Route
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/_app/profile': typeof AppProfileRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/platform/apis': typeof AppPlatformApisRoute
+  '/_app/platform/menus': typeof AppPlatformMenusRoute
+  '/_app/platform/tenants': typeof AppPlatformTenantsRoute
+  '/_app/system/roles': typeof AppSystemRolesRoute
+  '/_app/system/users': typeof AppSystemUsersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/403' | '/' | '/login'
+  fullPaths:
+    | '/403'
+    | '/'
+    | '/login'
+    | '/profile'
+    | '/platform/apis'
+    | '/platform/menus'
+    | '/platform/tenants'
+    | '/system/roles'
+    | '/system/users'
   fileRoutesByTo: FileRoutesByTo
-  to: '/403' | '/login' | '/'
-  id: '__root__' | '/403' | '/_app' | '/login' | '/_app/'
+  to:
+    | '/403'
+    | '/login'
+    | '/profile'
+    | '/'
+    | '/platform/apis'
+    | '/platform/menus'
+    | '/platform/tenants'
+    | '/system/roles'
+    | '/system/users'
+  id:
+    | '__root__'
+    | '/403'
+    | '/_app'
+    | '/login'
+    | '/_app/profile'
+    | '/_app/'
+    | '/_app/platform/apis'
+    | '/_app/platform/menus'
+    | '/_app/platform/tenants'
+    | '/_app/system/roles'
+    | '/_app/system/users'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,15 +178,69 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/profile': {
+      id: '/_app/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof AppProfileRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/users': {
+      id: '/_app/system/users'
+      path: '/system/users'
+      fullPath: '/system/users'
+      preLoaderRoute: typeof AppSystemUsersRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/roles': {
+      id: '/_app/system/roles'
+      path: '/system/roles'
+      fullPath: '/system/roles'
+      preLoaderRoute: typeof AppSystemRolesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/tenants': {
+      id: '/_app/platform/tenants'
+      path: '/platform/tenants'
+      fullPath: '/platform/tenants'
+      preLoaderRoute: typeof AppPlatformTenantsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/menus': {
+      id: '/_app/platform/menus'
+      path: '/platform/menus'
+      fullPath: '/platform/menus'
+      preLoaderRoute: typeof AppPlatformMenusRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/apis': {
+      id: '/_app/platform/apis'
+      path: '/platform/apis'
+      fullPath: '/platform/apis'
+      preLoaderRoute: typeof AppPlatformApisRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
+  AppProfileRoute: typeof AppProfileRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppPlatformApisRoute: typeof AppPlatformApisRoute
+  AppPlatformMenusRoute: typeof AppPlatformMenusRoute
+  AppPlatformTenantsRoute: typeof AppPlatformTenantsRoute
+  AppSystemRolesRoute: typeof AppSystemRolesRoute
+  AppSystemUsersRoute: typeof AppSystemUsersRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppProfileRoute: AppProfileRoute,
   AppIndexRoute: AppIndexRoute,
+  AppPlatformApisRoute: AppPlatformApisRoute,
+  AppPlatformMenusRoute: AppPlatformMenusRoute,
+  AppPlatformTenantsRoute: AppPlatformTenantsRoute,
+  AppSystemRolesRoute: AppSystemRolesRoute,
+  AppSystemUsersRoute: AppSystemUsersRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

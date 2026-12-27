@@ -1,0 +1,221 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { App, ConfigProvider } from "antd";
+import zhCN from "antd/locale/zh_CN";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as sdk from "@/api/generated";
+import { routeTree } from "@/routeTree.gen";
+import * as store from "@/store/appStore";
+
+vi.hoisted(() => vi.stubGlobal("localStorage", window.sessionStorage));
+const id = "1234567890123456789";
+vi.mock("@/components/Devtools", () => ({ Devtools: () => null }));
+vi.mock("@/components/layout/AdminLayout", async () => ({
+  AdminLayout: (await import("@tanstack/react-router")).Outlet,
+}));
+vi.mock("@/api/generated", async (importOriginal) => {
+  const result = (data: unknown) => vi.fn(async () => ({ data: { data } }));
+  return {
+    ...(await importOriginal<typeof sdk>()),
+    platformLogin: result({}),
+    authMe: result({ principal: { username: "test" } }),
+    platformMe: result({ principal: { isPlatformAdmin: true } }),
+    systemPing: result({ engine: "gin", environment: "开发", status: "正常" }),
+    roleList: result({
+      items: [{ id: "1234567890123456789", name: "审计员", status: 1 }],
+      total: 1,
+    }),
+    apiEnabled: result(
+      Array.from({ length: 500 }, (_, i) => ({
+        id: String(i + 1),
+        method: "GET",
+        path: `/items/${i}`,
+        code: "查询",
+        groupName: "目录",
+      })),
+    ),
+    menuEnabled: result([
+      { id: "3", parentId: null, name: "目录" },
+      { id: "4", parentId: "3", name: "子菜单" },
+    ]),
+    roleMenus: result({ menuIds: ["4", "5"] }),
+    roleSetMenus: result({}),
+    roleApis: result({ apiIds: ["1", "500"] }),
+    roleSetApis: result({}),
+    listTenants: result({
+      items: [{ id: "12", name: "测试租户", status: 1 }],
+      total: 1,
+    }),
+    platformImpersonate: result({
+      accessToken: "proxy",
+      principal: { username: "test" },
+    }),
+  };
+});
+const style = window.getComputedStyle.bind(window);
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("getComputedStyle", (el: Element) => style(el));
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(180);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(180);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(320);
+});
+afterEach(() => {
+  cleanup();
+  store.useAppStore.setState(store.useAppStore.getInitialState());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+function mount(path: string) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30000 } },
+  });
+  const router = createRouter({
+    routeTree,
+    history: createMemoryHistory({ initialEntries: [path] }),
+  });
+  render(
+    <ConfigProvider
+      locale={zhCN}
+      theme={{ zeroRuntime: true, token: { motion: false } }}
+    >
+      <App>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </App>
+    </ConfigProvider>,
+  );
+  return { client, router };
+}
+it("切换登录工作区并校验对应必填项", async () => {
+  const { client, router } = mount("/login");
+  client.setQueryData(["old"], true);
+  expect(await screen.findByLabelText("租户编码")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /登\s*录/ }));
+  await waitFor(() =>
+    expect(screen.getAllByText("请填写此项")).toHaveLength(3),
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "平台控制面登录" }));
+  await waitFor(() => expect(screen.queryByLabelText("租户编码")).toBeNull());
+  expect(router.state.location.search).toMatchObject({ mode: "platform" });
+  fireEvent.click(screen.getByRole("button", { name: /登\s*录/ }));
+  await waitFor(() =>
+    expect(screen.getAllByText("请填写此项")).toHaveLength(2),
+  );
+  fireEvent.change(screen.getByLabelText("用户名"), {
+    target: { value: "admin" },
+  });
+  fireEvent.change(screen.getByLabelText("密码"), {
+    target: { value: "secret" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /登\s*录/ }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(sdk.platformLogin).toHaveBeenCalledWith(
+    expect.objectContaining({
+      body: { username: "admin", password: "secret" },
+    }),
+  );
+  expect(client.getQueryData(["old"])).toBeUndefined();
+  expect(store.useAppStore.getState().workspaceMode).toBe("platform");
+});
+it("接口授权虚拟列表回显选中项并保留视口外绑定和雪花编号", async () => {
+  mount("/system/roles");
+  fireEvent.click(await screen.findByText("接口授权"));
+  const list = await screen.findByRole("region", { name: "接口权限" });
+  await waitFor(() =>
+    expect(
+      within(list).getAllByRole<HTMLInputElement>("checkbox")[0].checked,
+    ).toBe(true),
+  );
+  expect(within(list).getAllByRole("listitem").length).toBeLessThan(500);
+  fireEvent.click(within(list).getAllByRole("checkbox")[1]);
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() =>
+    expect(sdk.roleSetApis).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: { id },
+        body: { apiIds: ["1", "500", "2"] },
+      }),
+    ),
+  );
+});
+it("代理登录清除平台缓存并携带代理身份返回工作台", async () => {
+  store.useAppStore.setState({ workspaceMode: "platform" });
+  const reset = vi.spyOn(store, "resetWorkspaceSession");
+  const { client, router } = mount("/platform/tenants");
+  client.setQueryData(["private"], "平台数据");
+  fireEvent.click(await screen.findByText("代理登录"));
+  for (const [label, value] of [
+    ["目标用户 ID", id],
+    ["代理原因", "排查租户问题"],
+    ["平台密码", "secret"],
+  ])
+    fireEvent.change(await screen.findByLabelText(label), {
+      target: { value },
+    });
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(sdk.platformImpersonate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      body: {
+        targetTenantId: "12",
+        targetUserId: id,
+        password: "secret",
+        reason: "排查租户问题",
+      },
+    }),
+  );
+  expect(reset).toHaveBeenCalledWith(client, "tenant", {
+    token: "proxy",
+    info: { tenantName: "测试租户", username: "test", reason: "排查租户问题" },
+  });
+  expect(client.getQueryData(["private"])).toBeUndefined();
+  expect(store.useAppStore.getState().impersonationToken).toBe("proxy");
+});
+it("菜单授权保留独立选择的子菜单和已停用绑定", async () => {
+  mount("/system/roles");
+  fireEvent.click(await screen.findByText("菜单授权"));
+  expect(await screen.findByText("子菜单")).toBeTruthy();
+  expect(await screen.findByText(/已停用 · 5/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() =>
+    expect(sdk.roleSetMenus).toHaveBeenCalledWith(
+      expect.objectContaining({ path: { id }, body: { menuIds: ["4", "5"] } }),
+    ),
+  );
+});
+it("租户工作区不能通过地址栏查询平台目录", async () => {
+  vi.mocked(sdk.listTenants).mockClear();
+  const { router } = mount("/platform/tenants");
+  await waitFor(() => expect(router.state.location.pathname).toBe("/403"));
+  expect(sdk.listTenants).not.toHaveBeenCalled();
+});
