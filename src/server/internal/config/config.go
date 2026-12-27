@@ -14,20 +14,25 @@ import (
 )
 
 const (
-	EngineGin    = "gin"
+	// EngineGin 默认 HTTP 引擎（Gin）
+	EngineGin = "gin"
+	// EngineIris14 可切换 HTTP 引擎（Iris v14）
 	EngineIris14 = "iris14"
 )
 
-// Config holds all runtime settings for the SecondAdmin backend.
+// Config 保存 SecondAdmin 后端全部运行时配置。
 type Config struct {
 	Environment string   `mapstructure:"-"`
 	HTTP        HTTP     `mapstructure:"http"`
 	Database    Database `mapstructure:"database"`
 	Redis       Redis    `mapstructure:"redis"`
+	NATS        NATS     `mapstructure:"nats"`
+	Auth        Auth     `mapstructure:"auth"`
+	ID          ID       `mapstructure:"id"`
 	Log         Log      `mapstructure:"log"`
 }
 
-// HTTP configures the swappable HTTP transport layer and server budgets.
+// HTTP 配置可替换传输层及服务端超时预算。
 type HTTP struct {
 	Engine            string        `mapstructure:"engine"`
 	Addr              string        `mapstructure:"addr"`
@@ -43,7 +48,7 @@ type HTTP struct {
 	CORSOrigins       []string      `mapstructure:"corsOrigins"`
 }
 
-// Database configures PostgreSQL 17 + pgvector with automatic read-write collapse.
+// Database 配置 PostgreSQL 17 + pgvector 及自动折叠读写分离参数。
 type Database struct {
 	WriteDSN              string        `mapstructure:"writeDsn"`
 	ReadDSNs              []string      `mapstructure:"readDsns"`
@@ -54,28 +59,70 @@ type Database struct {
 	ProbeInterval         time.Duration `mapstructure:"probeInterval"`
 	ProbeTimeout          time.Duration `mapstructure:"probeTimeout"`
 	MaxReplicaLagBytes    int64         `mapstructure:"maxReplicaLagBytes"`
-	EnableRLS             bool          `mapstructure:"enableRls"`
+	// EnableRLS 开启 PostgreSQL 事务级 FORCE RLS（通过 set_config 写入 app.tenant_id）
+	EnableRLS bool `mapstructure:"enableRls"`
 }
 
-// Redis configures Redis 7 connections.
+// Redis 配置 Redis 7 会话、限流与热点缓存连接。
 type Redis struct {
 	Addr     string `mapstructure:"addr"`
 	Password string `mapstructure:"password"`
 	Database int    `mapstructure:"database"`
 }
 
-// Log configures structured Zap logging.
+// NATS 配置 NATS Server 2.14+ / JetStream 与 Outbox Relay 参数。
+type NATS struct {
+	URL                string        `mapstructure:"url"`
+	User               string        `mapstructure:"user"`
+	Password           string        `mapstructure:"password"`
+	Token              string        `mapstructure:"token"`
+	StreamReplicas     int           `mapstructure:"streamReplicas"`
+	StreamMaxAge       time.Duration `mapstructure:"streamMaxAge"`
+	AckWait            time.Duration `mapstructure:"ackWait"`
+	MaxDeliver         int           `mapstructure:"maxDeliver"`
+	OutboxBatchSize    int           `mapstructure:"outboxBatchSize"`
+	OutboxPollInterval time.Duration `mapstructure:"outboxPollInterval"`
+	OutboxLeaseTTL     time.Duration `mapstructure:"outboxLeaseTTL"`
+}
+
+// Auth 配置 JWT、Redis 会话、Cookie、CSRF 与多租户登录域名映射。
+type Auth struct {
+	JWTSecret            string            `mapstructure:"jwtSecret"`
+	AccessTokenTTL       time.Duration     `mapstructure:"accessTokenTTL"`
+	RefreshTokenTTL      time.Duration     `mapstructure:"refreshTokenTTL"`
+	ImpersonationTTL     time.Duration     `mapstructure:"impersonationTTL"`
+	MaxDevices           int               `mapstructure:"maxDevices"`
+	Cookie               Cookie            `mapstructure:"cookie"`
+	// TrustedTenantDomains 将可信主机名映射到租户编码（例如 "acme.example.com": "acme"）
+	TrustedTenantDomains map[string]string `mapstructure:"trustedTenantDomains"`
+}
+
+// Cookie 配置认证与 CSRF Cookie 安全属性。
+type Cookie struct {
+	Secure   bool   `mapstructure:"secure"`
+	SameSite string `mapstructure:"sameSite"`
+	Domain   string `mapstructure:"domain"`
+}
+
+// ID 配置雪花算法（Snowflake）节点 ID 与 Redis 租约自动分配。
+type ID struct {
+	WorkerID      int64         `mapstructure:"workerId"`
+	UseRedisLease bool          `mapstructure:"useRedisLease"`
+	LeaseTTL      time.Duration `mapstructure:"leaseTTL"`
+}
+
+// Log 配置结构化 Zap 日志输出。
 type Log struct {
 	Level  string `mapstructure:"level"`
 	Format string `mapstructure:"format"`
 }
 
-// Load reads configuration from CONFIG_DIR (default "configs") and environment overrides.
+// Load 从 CONFIG_DIR（默认 "configs"）加载配置并合并环境变量覆盖。
 func Load() (Config, error) {
 	return LoadFromDir(envOr("CONFIG_DIR", "configs"))
 }
 
-// LoadFromDir loads config.<APP_ENV>.yaml from dir and applies env overrides.
+// LoadFromDir 从指定目录加载 config.<APP_ENV>.yaml 并校验所有配置项。
 func LoadFromDir(dir string) (Config, error) {
 	env := envOr("APP_ENV", "dev")
 	if !slices.Contains([]string{"dev", "staging", "prod"}, env) {
@@ -92,29 +139,51 @@ func LoadFromDir(dir string) (Config, error) {
 	}
 
 	bindings := map[string]string{
-		"http.engine":                  "HTTP_ENGINE",
-		"http.addr":                    "HTTP_ADDR",
-		"http.readHeaderTimeout":       "HTTP_READ_HEADER_TIMEOUT",
-		"http.readTimeout":             "HTTP_READ_TIMEOUT",
-		"http.writeTimeout":            "HTTP_WRITE_TIMEOUT",
-		"http.idleTimeout":             "HTTP_IDLE_TIMEOUT",
-		"http.requestTimeout":          "HTTP_REQUEST_TIMEOUT",
-		"http.shutdownTimeout":         "HTTP_SHUTDOWN_TIMEOUT",
-		"http.drainDelay":              "HTTP_DRAIN_DELAY",
-		"http.maxBodyBytes":            "HTTP_MAX_BODY_BYTES",
-		"database.maxOpenConnections":  "DB_MAX_OPEN_CONNS",
-		"database.maxIdleConnections":  "DB_MAX_IDLE_CONNS",
+		"http.engine":                    "HTTP_ENGINE",
+		"http.addr":                      "HTTP_ADDR",
+		"http.readHeaderTimeout":         "HTTP_READ_HEADER_TIMEOUT",
+		"http.readTimeout":               "HTTP_READ_TIMEOUT",
+		"http.writeTimeout":              "HTTP_WRITE_TIMEOUT",
+		"http.idleTimeout":               "HTTP_IDLE_TIMEOUT",
+		"http.requestTimeout":            "HTTP_REQUEST_TIMEOUT",
+		"http.shutdownTimeout":           "HTTP_SHUTDOWN_TIMEOUT",
+		"http.drainDelay":                "HTTP_DRAIN_DELAY",
+		"http.maxBodyBytes":              "HTTP_MAX_BODY_BYTES",
+		"database.maxOpenConnections":    "DB_MAX_OPEN_CONNS",
+		"database.maxIdleConnections":    "DB_MAX_IDLE_CONNS",
 		"database.connectionMaxLifetime": "DB_CONN_MAX_LIFETIME",
 		"database.connectionMaxIdleTime": "DB_CONN_MAX_IDLE_TIME",
-		"database.probeInterval":       "DB_PROBE_INTERVAL",
-		"database.probeTimeout":        "DB_PROBE_TIMEOUT",
-		"database.maxReplicaLagBytes":  "DB_MAX_REPLICA_LAG_BYTES",
-		"database.enableRls":           "DB_ENABLE_RLS",
-		"redis.addr":                   "REDIS_ADDR",
-		"redis.password":               "REDIS_PASSWORD",
-		"redis.database":               "REDIS_DB",
-		"log.level":                    "LOG_LEVEL",
-		"log.format":                   "LOG_FORMAT",
+		"database.probeInterval":         "DB_PROBE_INTERVAL",
+		"database.probeTimeout":          "DB_PROBE_TIMEOUT",
+		"database.maxReplicaLagBytes":    "DB_MAX_REPLICA_LAG_BYTES",
+		"database.enableRls":             "DB_ENABLE_RLS",
+		"redis.addr":                     "REDIS_ADDR",
+		"redis.password":                 "REDIS_PASSWORD",
+		"redis.database":                 "REDIS_DB",
+		"nats.url":                       "NATS_URL",
+		"nats.user":                      "NATS_USER",
+		"nats.password":                  "NATS_PASSWORD",
+		"nats.token":                     "NATS_TOKEN",
+		"nats.streamReplicas":            "NATS_STREAM_REPLICAS",
+		"nats.streamMaxAge":              "NATS_STREAM_MAX_AGE",
+		"nats.ackWait":                   "NATS_ACK_WAIT",
+		"nats.maxDeliver":                "NATS_MAX_DELIVER",
+		"nats.outboxBatchSize":           "NATS_OUTBOX_BATCH_SIZE",
+		"nats.outboxPollInterval":        "NATS_OUTBOX_POLL_INTERVAL",
+		"nats.outboxLeaseTTL":            "NATS_OUTBOX_LEASE_TTL",
+		"auth.jwtSecret":                 "JWT_SECRET",
+		"auth.accessTokenTTL":            "AUTH_ACCESS_TOKEN_TTL",
+		"auth.refreshTokenTTL":           "AUTH_REFRESH_TOKEN_TTL",
+		"auth.impersonationTTL":          "AUTH_IMPERSONATION_TTL",
+		"auth.maxDevices":                "AUTH_MAX_DEVICES",
+		"auth.cookie.secure":             "COOKIE_SECURE",
+		"auth.cookie.sameSite":           "COOKIE_SAME_SITE",
+		"auth.cookie.domain":             "COOKIE_DOMAIN",
+		"id.workerId":                    "ID_WORKER_ID",
+		"id.useRedisLease":               "ID_USE_REDIS_LEASE",
+		"id.leaseTTL":                    "ID_LEASE_TTL",
+		"log.level":                      "LOG_LEVEL",
+		"log.format":                     "LOG_FORMAT",
 	}
 	for key, envVar := range bindings {
 		if err := v.BindEnv(key, envVar); err != nil {
@@ -158,14 +227,21 @@ func LoadFromDir(dir string) (Config, error) {
 		cfg.HTTP.TrustedProxies = proxies
 	}
 
+	if rawDomains, ok := os.LookupEnv("AUTH_TRUSTED_TENANT_DOMAINS_JSON"); ok && strings.TrimSpace(rawDomains) != "" {
+		var domains map[string]string
+		if err := json.Unmarshal([]byte(rawDomains), &domains); err != nil {
+			return Config{}, fmt.Errorf("parse AUTH_TRUSTED_TENANT_DOMAINS_JSON: %w", err)
+		}
+		cfg.Auth.TrustedTenantDomains = domains
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
 }
 
-// ParseReadDSNsJSON parses a JSON string array of read DSNs without comma splitting.
-// Rejects JSON null and null or non-string array entries.
+// ParseReadDSNsJSON 解析读库 DSN JSON 数组，严禁按逗号切分，并拒绝 null 或非字符串元素。
 func ParseReadDSNsJSON(raw string) ([]string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -188,7 +264,7 @@ func ParseReadDSNsJSON(raw string) ([]string, error) {
 	return dsns, nil
 }
 
-// ResolveWriteDSNFromEnv resolves canonical DB_WRITE_DSN (rejecting removed legacy vars).
+// ResolveWriteDSNFromEnv 解析唯一主库环境变量 DB_WRITE_DSN，并拒绝已废弃的旧环境变量。
 func ResolveWriteDSNFromEnv(configDefault string) (string, error) {
 	return resolveWriteDSN(configDefault)
 }
@@ -214,17 +290,38 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("http.shutdownTimeout", 15*time.Second)
 	v.SetDefault("http.drainDelay", 2*time.Second)
 	v.SetDefault("http.maxBodyBytes", int64(1<<20))
+
 	v.SetDefault("database.maxOpenConnections", 30)
 	v.SetDefault("database.maxIdleConnections", 10)
 	v.SetDefault("database.connectionMaxLifetime", 30*time.Minute)
 	v.SetDefault("database.connectionMaxIdleTime", 5*time.Minute)
 	v.SetDefault("database.probeInterval", 5*time.Second)
 	v.SetDefault("database.probeTimeout", 1*time.Second)
+
+	v.SetDefault("nats.url", "nats://127.0.0.1:4222")
+	v.SetDefault("nats.streamReplicas", 1)
+	v.SetDefault("nats.streamMaxAge", 7*24*time.Hour)
+	v.SetDefault("nats.ackWait", 30*time.Second)
+	v.SetDefault("nats.maxDeliver", 5)
+	v.SetDefault("nats.outboxBatchSize", 50)
+	v.SetDefault("nats.outboxPollInterval", 500*time.Millisecond)
+	v.SetDefault("nats.outboxLeaseTTL", 30*time.Second)
+
+	v.SetDefault("auth.accessTokenTTL", 15*time.Minute)
+	v.SetDefault("auth.refreshTokenTTL", 168*time.Hour)
+	v.SetDefault("auth.impersonationTTL", 30*time.Minute)
+	v.SetDefault("auth.maxDevices", 5)
+	v.SetDefault("auth.cookie.sameSite", "lax")
+
+	v.SetDefault("id.workerId", int64(0))
+	v.SetDefault("id.useRedisLease", false)
+	v.SetDefault("id.leaseTTL", 60*time.Second)
+
 	v.SetDefault("log.level", "info")
 	v.SetDefault("log.format", "json")
 }
 
-// Validate checks invariants across all configuration sections.
+// Validate 校验全局配置不变量与环境安全红线。
 func (c Config) Validate() error {
 	switch {
 	case c.HTTP.Engine != EngineGin && c.HTTP.Engine != EngineIris14:
@@ -251,8 +348,33 @@ func (c Config) Validate() error {
 		return errors.New("database probe interval and timeout must be positive")
 	case c.Database.MaxReplicaLagBytes < 0:
 		return errors.New("database.maxReplicaLagBytes cannot be negative")
-	case c.Database.EnableRLS:
-		return errors.New("database.enableRls cannot be enabled until Phase 2 RLS policies are migrated")
+	case c.NATS.StreamReplicas < 1 || c.NATS.StreamReplicas > 5:
+		return errors.New("nats.streamReplicas must be between 1 and 5")
+	case c.NATS.StreamMaxAge <= 0 || c.NATS.AckWait <= 0 || c.NATS.OutboxPollInterval <= 0 || c.NATS.OutboxLeaseTTL <= 0:
+		return errors.New("nats durations must be positive")
+	case c.NATS.MaxDeliver <= 0 || c.NATS.OutboxBatchSize <= 0:
+		return errors.New("nats.maxDeliver and nats.outboxBatchSize must be positive")
+	case c.Auth.AccessTokenTTL <= 0 || c.Auth.RefreshTokenTTL <= 0 || c.Auth.ImpersonationTTL <= 0:
+		return errors.New("auth token TTLs must be positive")
+	case c.Auth.MaxDevices < 0:
+		return errors.New("auth.maxDevices cannot be negative")
+	case !slices.Contains([]string{"lax", "strict", "none"}, strings.ToLower(strings.TrimSpace(c.Auth.Cookie.SameSite))):
+		return fmt.Errorf("invalid auth.cookie.sameSite %q", c.Auth.Cookie.SameSite)
+	case c.ID.WorkerID < 0 || c.ID.WorkerID > 1023:
+		return errors.New("id.workerId must be between 0 and 1023")
+	case c.ID.LeaseTTL <= 0:
+		return errors.New("id.leaseTTL must be positive")
+	}
+
+	// staging/prod 环境强安全红线：禁止弱 JWT 密钥与非 HTTPS Cookie
+	if c.Environment == "staging" || c.Environment == "prod" {
+		secret := strings.ToLower(strings.TrimSpace(c.Auth.JWTSecret))
+		if len(c.Auth.JWTSecret) < 32 || slices.Contains([]string{"secret", "change_me", "changeme", "dev-only-secret"}, secret) {
+			return errors.New("JWT_SECRET must be at least 32 bytes and not a default value outside dev")
+		}
+		if !c.Auth.Cookie.Secure {
+			return errors.New("auth.cookie.secure must be true outside dev")
+		}
 	}
 
 	for _, raw := range c.HTTP.TrustedProxies {

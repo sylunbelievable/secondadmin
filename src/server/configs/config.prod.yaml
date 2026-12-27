@@ -26,6 +26,33 @@ redis:
   addr: ""
   password: ""
   database: 0
+nats:
+  url: nats://nats:4222
+  user: ""
+  password: ""
+  token: ""
+  streamReplicas: 3
+  streamMaxAge: 720h
+  ackWait: 30s
+  maxDeliver: 5
+  outboxBatchSize: 100
+  outboxPollInterval: 500ms
+  outboxLeaseTTL: 30s
+auth:
+  jwtSecret: ""
+  accessTokenTTL: 15m
+  refreshTokenTTL: 168h
+  impersonationTTL: 30m
+  maxDevices: 5
+  cookie:
+    secure: true
+    sameSite: lax
+    domain: ""
+  trustedTenantDomains: {}
+id:
+  workerId: 0
+  useRedisLease: true
+  leaseTTL: 60s
 log:
   level: info
   format: json

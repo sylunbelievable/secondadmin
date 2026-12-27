@@ -88,7 +88,8 @@ http:
 
 	t.Setenv("DB_READ_DSNS_JSON", "[]")
 	t.Setenv("DB_ENABLE_RLS", "true")
-	if _, err := LoadFromDir(dir); err == nil {
-		t.Fatal("expected error when DB_ENABLE_RLS=true before Phase 2 RLS policies")
+	cfg, err = LoadFromDir(dir)
+	if err != nil || !cfg.Database.EnableRLS {
+		t.Fatalf("expected DB_ENABLE_RLS=true to load cleanly, got cfg=%+v err=%v", cfg.Database, err)
 	}
 }
