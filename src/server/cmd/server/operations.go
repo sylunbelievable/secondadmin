@@ -114,13 +114,20 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 				"cronTenantRunNow",
 				"platformCronCreate",
 				"platformCronRunNow",
-				"fileInitUpload",
 				"userCreate",
 				"roleCreate",
 				"createTenant",
 			} {
 				reg.OperationMiddleware[opID] = append(reg.OperationMiddleware[opID], idem)
 			}
+			// 预签名直传 URL 具有短期有效期，幂等回放窗口必须严格短于签名有效期，避免重放已过期签名。
+			uploadIdem := middleware.Idempotency(middleware.IdempotencyConfig{
+				Client:  deps.Redis,
+				TTL:     uploadIdempotencyTTL(c.Storage.PresignPutTTL),
+				LockTTL: lockTTL,
+				Logger:  deps.Logger,
+			})
+			reg.OperationMiddleware["fileInitUpload"] = append(reg.OperationMiddleware["fileInitUpload"], uploadIdem)
 		}
 	}
 
@@ -199,6 +206,21 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		return nil, err
 	}
 	return reg, nil
+}
+
+// uploadIdempotencyTTL 计算预签名上传接口的幂等缓存有效期，始终严格短于签名有效期（不超过其一半且封顶 5 分钟）。
+func uploadIdempotencyTTL(presignTTL time.Duration) time.Duration {
+	if presignTTL <= 0 {
+		return 5 * time.Minute
+	}
+	ttl := presignTTL / 2
+	if ttl > 5*time.Minute {
+		ttl = 5 * time.Minute
+	}
+	if ttl < time.Second {
+		ttl = time.Second
+	}
+	return ttl
 }
 
 // operationLogMiddleware 在租户认证通过后异步记录写操作审计日志，不阻塞业务请求。

@@ -389,7 +389,7 @@ func TestExportUsers(t *testing.T) {
 			if !strings.HasPrefix(string(data), "\xef\xbb\xbfID,用户名,显示名称,邮箱,电话,状态,创建时间\n") || !strings.Contains(string(data), []string{"'=one", "'=two"}[i]+",'@测试,,'+100,1,") || fmt.Sprintf("%x", sha256.Sum256(data)) != sum || int64(len(data)) != result.SizeBytes {
 				t.Fatal(string(data))
 			}
-			// 模拟业务提交后、队列写入成功状态前崩溃，强制再次运行处理器。
+			// 模拟业务提交后、队列写入成功状态前崩溃，强制再次运行处理器；前置收件箱检查应直接跳过 S3 重复上传。
 			_, err = root.Exec("UPDATE sys_async_jobs SET status='running' WHERE id=$1", item.ID)
 			check(t, err)
 			check(t, client.Publish(ctx, queue.Envelope{Subject: "jobs.ready." + exportSubject, TenantID: &tid, Headers: map[string]string{queue.HeaderJobID: item.ID, queue.HeaderIdemKey: item.IdemKey}, Payload: item.Payload}))
@@ -398,14 +398,11 @@ func TestExportUsers(t *testing.T) {
 			}
 			select {
 			case removed := <-tracked.removed:
-				if removed.Key == key {
-					t.Fatal("删除了已登记文件")
-				}
-				if _, err := provider.Head(ctx, removed); !errors.Is(err, storage.ErrNotFound) {
-					t.Fatal("重复对象未清理", err)
-				}
-			case <-time.After(time.Second):
-				t.Fatal("未执行重复投递补偿")
+				t.Fatalf("重复投递应在前置收件箱去重阶段直接跳过上传，不应触发对象删除: %+v", removed)
+			case <-time.After(150 * time.Millisecond):
+			}
+			if _, err := provider.Head(ctx, ref); err != nil {
+				t.Fatal("原正式导出文件被误删", err)
 			}
 			var ok bool
 			check(t, root.QueryRow(`SELECT (quota->>'usedStorageBytes')::bigint=$1 AND (SELECT count(*) FROM sys_files WHERE tenant_id=$2)=1 AND (SELECT count(*) FROM sys_inbox_events WHERE tenant_id=$2)=1 FROM sys_tenants WHERE id=$2`, result.SizeBytes, tid).Scan(&ok))
@@ -442,6 +439,18 @@ func TestExportUsers(t *testing.T) {
 	var key string
 	check(t, root.QueryRow("SELECT object_key FROM sys_files WHERE tenant_id=3 AND owner_id=6").Scan(&key))
 	defer provider.Delete(ctx, storage.Ref{Bucket: provider.Bucket(), Key: key})
+
+	// 超过导出行数上限时必须显式进入死信报错，禁止静默截断。
+	origMax := maxExportRows
+	maxExportRows = 2
+	overflowID := scheduled("dead_letter")
+	maxExportRows = origMax
+	var overflowErr string
+	check(t, root.QueryRow("SELECT last_error FROM sys_async_jobs WHERE id=$1", overflowID).Scan(&overflowErr))
+	if !strings.Contains(overflowErr, "导出行数超过上限") {
+		t.Fatalf("超出导出上限未返回明确错误: %q", overflowErr)
+	}
+
 	_, err = root.Exec(`UPDATE sys_tenants SET quota=jsonb_set(quota,'{maxStorageBytes}','1') WHERE id=3`)
 	check(t, err)
 	failed := scheduled("dead_letter")

@@ -57,3 +57,12 @@ func TestServer(t *testing.T) {
 		get("/metrics", 200, `route="/api/v1/system/ping"`)
 	}
 }
+
+func TestUploadIdempotencyTTL(t *testing.T) {
+	for _, presign := range []time.Duration{15 * time.Minute, 2 * time.Minute, 30 * time.Second} {
+		ttl := uploadIdempotencyTTL(presign)
+		if ttl <= 0 || ttl >= presign {
+			t.Fatalf("uploadIdempotencyTTL(%v) = %v must be strictly positive and shorter than presign TTL", presign, ttl)
+		}
+	}
+}

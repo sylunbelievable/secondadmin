@@ -126,11 +126,31 @@ func nextRun(expr, zone string, now time.Time) (time.Time, error) {
 	return next, nil
 }
 
-func validatePayload(raw json.RawMessage) error {
-	if !json.Valid(raw) || bytes.TrimSpace(raw)[0] != '{' {
-		return system.Invalid("任务参数必须是 JSON 对象")
+func validatePayload(kind string, raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || !json.Valid(trimmed) || trimmed[0] != '{' {
+		return nil, system.Invalid("任务参数必须是 JSON 对象")
 	}
-	return nil
+	if kind == job.JobKindExportUsersCSV {
+		var in struct {
+			Keyword string `json:"keyword"`
+			Status  int    `json:"status"`
+		}
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&in); err != nil || in.Status < 0 || in.Status > 2 {
+			return nil, system.Invalid("导出任务参数仅允许 keyword 与有效 status(0..2)")
+		}
+		clean, err := json.Marshal(struct {
+			Keyword string `json:"keyword,omitempty"`
+			Status  int    `json:"status,omitempty"`
+		}{Keyword: strings.TrimSpace(in.Keyword), Status: in.Status})
+		if err != nil {
+			return nil, err
+		}
+		return clean, nil
+	}
+	return trimmed, nil
 }
 
 // 清除继承的租户身份，平台旁路与数据库授权仅在本事务中同时生效。
@@ -156,4 +176,11 @@ func EnsureDefaultPlatformCron(ctx context.Context, tx *gorm.DB, id uint64) erro
 	}
 	return tx.Exec(`INSERT INTO sys_cron_jobs(id,scope,code,name,kind,cron_expr,next_run_at,enabled)
  VALUES(?,'platform','file_sweep_pending',?,?,?,?,true) ON CONFLICT ((COALESCE(tenant_id,0)),code) DO NOTHING`, id, spec.Name, spec.Kind, spec.DefaultCron, next).Error
+}
+
+// EnsureDefaultPlatformCronDB 在独立平台事务中幂等初始化默认清理任务，供 Worker 启动升级自愈使用。
+func EnsureDefaultPlatformCronDB(ctx context.Context, d *db.DB, id uint64) error {
+	return platformTx(ctx, d, func(tx *gorm.DB) error {
+		return EnsureDefaultPlatformCron(ctx, tx, id)
+	})
 }

@@ -98,9 +98,17 @@ func TestSchedule(t *testing.T) {
 		}
 	}
 	for _, v := range []string{"null", "1", "[]", "{"} {
-		if validatePayload([]byte(v)) == nil {
+		if _, err := validatePayload(sweep, []byte(v)); err == nil {
 			t.Fatal(v)
 		}
+	}
+	for _, v := range []string{`{"requestedBy":"1"}`, `{"status":9}`, `{"unknown":true}`} {
+		if _, err := validatePayload(job.JobKindExportUsersCSV, []byte(v)); err == nil {
+			t.Fatalf("应拒绝非法导出参数: %s", v)
+		}
+	}
+	if _, err := validatePayload(job.JobKindExportUsersCSV, []byte(`{"keyword":"alice","status":1}`)); err != nil {
+		t.Fatal(err)
 	}
 	cat := DefaultCatalog()
 	fn := func(context.Context, json.RawMessage) error { panic("测试异常") }
@@ -236,7 +244,7 @@ func TestCronPostgres(t *testing.T) {
 			bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
 			check(t, scheduler.tick(bounded))
-			if int(calls.Load()) != 2*i {
+			if int(calls.Load()) != 3*i {
 				t.Fatal("未跳过锁定任务")
 			}
 			check(t, lock.Rollback())
@@ -244,7 +252,7 @@ func TestCronPostgres(t *testing.T) {
 			check(t, scheduler.tick(ctx))
 			var ok bool
 			check(t, root.QueryRow("SELECT last_status='succeeded' AND NOT trigger_now AND NOT enabled FROM sys_cron_jobs WHERE id=$1", p.ID).Scan(&ok))
-			if !ok || int(calls.Load()) != 2*i+1 {
+			if !ok || int(calls.Load()) != 3*i+1 {
 				t.Fatal("平台手动触发异常")
 			}
 			check(t, root.QueryRow(`SELECT c.xmin=j.xmin AND j.xmin=e.xmin AND c.next_run_at>now() AND c.last_status='enqueued' AND j.idem_key=$2
@@ -263,8 +271,18 @@ func TestCronPostgres(t *testing.T) {
 			check(t, <-done)
 			check(t, <-done)
 			check(t, root.QueryRow("SELECT last_status='succeeded' AND next_run_at>now() FROM sys_cron_jobs WHERE id=$1", p.ID).Scan(&ok))
-			if !ok || int(calls.Load()) != 2*i+2 {
+			if !ok || int(calls.Load()) != 3*i+2 {
 				t.Fatal("平台定时领取重复或未推进")
+			}
+			// 租户导出任务参数严禁透传伪造的 requestedBy 等非白名单字段。
+			api(1, "POST", "", `{"code":"bad_owner","name":"伪造","kind":"export.users_csv","cronExpr":"0 2 * * *","payload":{"requestedBy":"99999"}}`, 400, nil)
+			// 模拟暂停中的平台任务领取后进程崩溃（last_status=running 且租约过期），应自动回收并补跑 trigger_now。
+			_, err = root.Exec("UPDATE sys_cron_jobs SET enabled=false,trigger_now=true,last_status='running',updated_at=now()-interval '10 minutes' WHERE id=$1", p.ID)
+			check(t, err)
+			check(t, scheduler.tick(ctx))
+			check(t, root.QueryRow("SELECT last_status='succeeded' AND NOT trigger_now AND NOT enabled FROM sys_cron_jobs WHERE id=$1", p.ID).Scan(&ok))
+			if !ok || int(calls.Load()) != 3*i+3 {
+				t.Fatal("崩溃遗留的暂停任务未自动回收补跑")
 			}
 			for tid, row := range map[uint64]CronJobItem{0: p, 1: a, 2: b} {
 				api(tid, "DELETE", path(row), "", 204, nil)

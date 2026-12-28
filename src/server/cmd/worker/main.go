@@ -107,6 +107,12 @@ func run() (result error) {
 		defer cancel()
 		result = errors.Join(result, ids.Close(closeCtx))
 	}()
+	// 幂等补齐默认平台级过期文件清理计划，确保仅执行 migrate up 升级的既有环境不会丢失定时清理
+	if defaultCronID, idErr := ids.NextID(); idErr != nil {
+		return fmt.Errorf("allocate default platform cron id: %w", idErr)
+	} else if cronErr := cron.EnsureDefaultPlatformCronDB(initCtx, database, defaultCronID); cronErr != nil {
+		return fmt.Errorf("ensure default platform cron: %w", cronErr)
+	}
 	finish()
 
 	addr := os.Getenv("WORKER_PROBE_ADDR")

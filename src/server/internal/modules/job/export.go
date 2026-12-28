@@ -30,6 +30,9 @@ const JobKindExportUsersCSV = "export.users_csv"
 // 队列只接受单段主题名。
 const exportSubject = "export_users_csv"
 
+// maxExportRows 限制单次 CSV 导出最大行数，超出时显式拒绝而非静默截断。
+var maxExportRows = 50000
+
 // ExportUsersPayload 包含筛选条件和经认证的发起人，定时任务可省略发起人。
 type ExportUsersPayload struct {
 	Keyword     string `json:"keyword"`
@@ -110,8 +113,25 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		}
 		ctx = db.WithSystemBypass(ctx, "")
 		var users []exportUser
+		var alreadyProcessed bool
 		owner := p.RequestedBy
 		err := d.WithReadTx(ctx, func(tx *gorm.DB) error {
+			// 先查收件箱去重标记，重复投递时直接跳过 CSV 生成与对象存储上传。
+			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM sys_inbox_events WHERE consumer=? AND event_id=?)`, JobKindExportUsersCSV, m.JobID).Row().Scan(&alreadyProcessed); err != nil {
+				return err
+			}
+			if alreadyProcessed {
+				return nil
+			}
+			if owner != 0 {
+				var valid bool
+				if err := system.Table(tx, "sys_users").Select("count(*) > 0").Where("id=?", owner).Row().Scan(&valid); err != nil {
+					return err
+				}
+				if !valid {
+					owner = 0
+				}
+			}
 			if owner == 0 {
 				if err := system.Table(tx, "sys_users").Select("id").Where("status=1").Order("id").Take(&owner).Error; err != nil {
 					return err
@@ -125,10 +145,16 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 				like := "%" + p.Keyword + "%"
 				q = q.Where("(username ILIKE ? OR display_name ILIKE ? OR email ILIKE ? OR phone ILIKE ?)", like, like, like, like)
 			}
-			return q.Order("id ASC").Limit(50000).Find(&users).Error
+			return q.Order("id ASC").Limit(maxExportRows + 1).Find(&users).Error
 		})
 		if err != nil {
 			return err
+		}
+		if alreadyProcessed {
+			return nil
+		}
+		if len(users) > maxExportRows {
+			return queue.PermanentError(fmt.Errorf("导出行数超过上限 %d，请缩小筛选条件后重试", maxExportRows))
 		}
 		data, err := usersCSV(users)
 		if err != nil {
@@ -150,7 +176,7 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		if err != nil {
 			return err
 		}
-		// 先去重再占用配额，文件、任务结果与收件箱一起提交。
+		// 在同一租户事务内原子写入收件箱去重、扣减配额、文件记录、任务结果与终态 succeeded。
 		var consumed bool
 		err = d.WithTx(ctx, func(tx *gorm.DB) error {
 			fresh, e := queue.TryConsumeInbox(ctx, tx, JobKindExportUsersCSV, m.JobID, &tid)
@@ -165,13 +191,26 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
  VALUES(?,?,?,'ready','text/csv',?,?,?,?,?,?,?,?,?)`, id, tid, owner, provider.Name(), provider.Bucket(), key, result.FileName, size, size, sum, meta.ETag, meta.VersionID).Error; e != nil {
 				return e
 			}
-			return setResult(tx, tid, m.JobID, result)
+			if e = setResult(tx, tid, m.JobID, result); e != nil {
+				return e
+			}
+			return system.Changed(tx.Exec(`UPDATE sys_async_jobs SET status='succeeded',last_error='',updated_at=now() WHERE tenant_id=? AND id=?`, tid, m.JobID))
 		})
 		if err != nil || !consumed {
-			// 仅清理本次随机键，任务取消后仍给补偿删除独立的超时。
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			// 提交返回歧义错误时先核对 sys_files 是否已落库，已落库则绝不误删正式对象。
+			reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			return errors.Join(err, provider.Delete(cleanup, storage.Ref{Bucket: provider.Bucket(), Key: key, VersionID: meta.VersionID}))
+			var committed bool
+			checkErr := d.WithReadTx(reconcileCtx, func(tx *gorm.DB) error {
+				return system.Table(tx, "sys_files").Select("count(*) > 0").Where("object_key=?", key).Row().Scan(&committed)
+			})
+			if checkErr == nil && committed {
+				return nil
+			}
+			if checkErr != nil {
+				return errors.Join(err, checkErr)
+			}
+			return errors.Join(err, provider.Delete(reconcileCtx, storage.Ref{Bucket: provider.Bucket(), Key: key, VersionID: meta.VersionID}))
 		}
 		return nil
 	})

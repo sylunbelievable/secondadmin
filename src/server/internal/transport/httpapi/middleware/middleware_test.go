@@ -247,3 +247,21 @@ func TestExpiredClaimCannotOverwriteSuccessor(t *testing.T) {
 		t.Fatal(got, calls)
 	}
 }
+
+func TestCORSAllowsIdempotencyKey(t *testing.T) {
+	h := CORS([]string{"https://admin.example.com"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/jobs/exports/users", nil)
+	req.Header.Set("Origin", "https://admin.example.com")
+	w := serve(h, req)
+	if w.Code != 204 {
+		t.Fatalf("expected 204, got %d", w.Code)
+	}
+	if !strings.Contains(w.Header().Get("Access-Control-Allow-Headers"), "Idempotency-Key") {
+		t.Fatalf("missing Idempotency-Key in Allow-Headers: %q", w.Header().Get("Access-Control-Allow-Headers"))
+	}
+	if !strings.Contains(w.Header().Get("Access-Control-Expose-Headers"), "X-Idempotency-Replayed") {
+		t.Fatalf("missing X-Idempotency-Replayed in Expose-Headers: %q", w.Header().Get("Access-Control-Expose-Headers"))
+	}
+}

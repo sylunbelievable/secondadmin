@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
@@ -112,7 +113,8 @@ func (s service) create(ctx context.Context, in createInput) (out CronJobItem, e
 	if in.Payload == nil {
 		in.Payload = spec.DefaultPayload
 	}
-	if err = validatePayload(in.Payload); err != nil {
+	in.Payload, err = validatePayload(in.Kind, in.Payload)
+	if err != nil {
 		return out, err
 	}
 	next, err := nextRun(in.CronExpr, in.Timezone, time.Now())
@@ -168,10 +170,11 @@ func (s service) patch(ctx context.Context, in patchInput) (CronJobItem, error) 
 			u["name"] = name
 		}
 		if in.Payload != nil {
-			if err := validatePayload(in.Payload); err != nil {
+			clean, err := validatePayload(row.Kind, in.Payload)
+			if err != nil {
 				return err
 			}
-			u["payload"] = gorm.Expr("?::jsonb", string(in.Payload))
+			u["payload"] = gorm.Expr("?::jsonb", string(clean))
 		}
 		expr, zone, enabled := row.CronExpr, row.Timezone, row.Enabled
 		system.Assign(&expr, in.CronExpr)
@@ -206,14 +209,33 @@ func (s service) run(ctx context.Context, k system.Key) (CronJobItem, error) {
 			u["trigger_now"] = true
 			return nil
 		}
+		var actor uint64
+		if p, ok := auth.PrincipalFromContext(ctx); ok && !p.IsPlatformAdmin && p.TenantID == tid {
+			actor = p.UserID
+		}
 		key := fmt.Sprintf("cron:%d:manual:%s", row.ID, uuid.NewString()[:8])
-		return enqueue(tx, tid, row, key, u)
+		return enqueue(tx, tid, actor, row, key, u)
 	})
 }
 
-// 租户任务、发件箱及调度记录共用同一个事务。
-func enqueue(tx *gorm.DB, tid uint64, row CronJobItem, key string, u map[string]any) error {
-	item, err := job.EnqueueJob(tx.Statement.Context, tx, tid, row.Kind, key, row.Payload)
+// 租户任务、发件箱及调度记录共用同一个事务；导出类任务由服务端派生发起人，绝不透传调用方伪造字段。
+func enqueue(tx *gorm.DB, tid, actor uint64, row CronJobItem, key string, u map[string]any) error {
+	var payload any = row.Payload
+	if row.Kind == job.JobKindExportUsersCSV {
+		clean, err := validatePayload(row.Kind, row.Payload)
+		if err != nil {
+			return err
+		}
+		var f struct {
+			Keyword string `json:"keyword"`
+			Status  int    `json:"status"`
+		}
+		if err := json.Unmarshal(clean, &f); err != nil {
+			return system.Invalid("导出任务参数无效")
+		}
+		payload = job.ExportUsersPayload{Keyword: f.Keyword, Status: f.Status, RequestedBy: actor}
+	}
+	item, err := job.EnqueueJob(tx.Statement.Context, tx, tid, row.Kind, key, payload)
 	if err != nil {
 		return err
 	}
