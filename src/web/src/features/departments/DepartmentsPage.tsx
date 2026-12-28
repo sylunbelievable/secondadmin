@@ -31,6 +31,7 @@ import {
   userList,
 } from "@/api/generated";
 import { FormModal } from "@/components/pro/FormModal";
+import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
 import {
   Filters,
@@ -243,6 +244,7 @@ export function DepartmentsPage() {
       <Flex vertical gap="middle">
         <Space wrap>
           <Filters
+            createCode="departments:create"
             search={search}
             change={(search) => void navigate({ search })}
             create={() => create()}
@@ -271,16 +273,22 @@ export function DepartmentsPage() {
                 title: "操作",
                 render: (_, row) => (
                   <Space>
-                    <Button onClick={() => create(row.id)}>新建子部门</Button>
-                    <Button onClick={() => setDraft(row)}>编辑</Button>
-                    <Popconfirm
-                      title={`删除部门 ${row.name}？`}
-                      onConfirm={() => remove.mutate(row.id)}
-                    >
-                      <Button danger disabled={remove.isPending}>
-                        删除
-                      </Button>
-                    </Popconfirm>
+                    <Permission code="departments:create">
+                      <Button onClick={() => create(row.id)}>新建子部门</Button>
+                    </Permission>
+                    <Permission code="departments:update">
+                      <Button onClick={() => setDraft(row)}>编辑</Button>
+                    </Permission>
+                    <Permission code="departments:delete">
+                      <Popconfirm
+                        title={`删除部门 ${row.name}？`}
+                        onConfirm={() => remove.mutate(row.id)}
+                      >
+                        <Button danger disabled={remove.isPending}>
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </Permission>
                   </Space>
                 ),
               },

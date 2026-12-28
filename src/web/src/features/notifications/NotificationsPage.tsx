@@ -329,7 +329,7 @@ export function NotificationsPage() {
               仅未读
             </Checkbox>
             <ReadAll />
-            <Permission code="notifications:read">
+            <Permission code="notifications:dispatch">
               <Button type="primary" onClick={() => setOpen(true)}>
                 发送通知 / 派发倒计时待办
               </Button>

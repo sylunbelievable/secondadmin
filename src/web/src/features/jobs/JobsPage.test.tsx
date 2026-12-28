@@ -96,7 +96,9 @@ function mount(status: string, authorized = true, page = false) {
         <PermissionContext.Provider
           value={{
             platform: false,
-            codes: new Set(authorized ? ["jobs:read"] : []),
+            codes: new Set(
+              authorized ? ["jobs:read", "jobs:export", "jobs:replay"] : [],
+            ),
           }}
         >
           {page ? <JobsPage /> : <ReplayButton job={job} />}

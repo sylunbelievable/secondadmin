@@ -7,7 +7,6 @@ import { routeTree } from "./routeTree.gen";
 /** 全局路由与登录过期后的工作区清理。 */
 export const router = createRouter({
   routeTree,
-  defaultNotFoundComponent: () => <StatusView kind="not-found" home />,
   defaultErrorComponent: ({ reset }) => (
     <StatusView kind="server-error" onRetry={reset} />
   ),

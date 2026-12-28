@@ -238,7 +238,7 @@ export function ReplayButton({ job }: { job: JobItem }) {
     !(job.status === "failed" || job.status === "dead_letter") ||
     replay.isPending;
   return (
-    <Permission code="jobs:read">
+    <Permission code="jobs:replay">
       <Popconfirm
         title="确认创建新的重放任务？"
         okText="确认重放"
@@ -304,7 +304,7 @@ export function JobsPage() {
                 }))}
               />
             </Space>
-            <Permission code="jobs:read">
+            <Permission code="jobs:export">
               <ExportUsers onCreated={setId} />
             </Permission>
             <Button

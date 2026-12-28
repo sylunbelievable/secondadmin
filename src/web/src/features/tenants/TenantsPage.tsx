@@ -4,10 +4,13 @@ import {
   Alert,
   Button,
   DatePicker,
+  Divider,
   Form,
   Input,
   InputNumber,
+  Select,
   Space,
+  Spin,
 } from "antd";
 import dayjs, { type Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
@@ -16,6 +19,7 @@ import {
   type CreateTenantData,
   createTenant,
   listTenants,
+  listTenantUsers,
   type PlatformImpersonateData,
   platformImpersonate,
   type Tenant,
@@ -37,7 +41,15 @@ import { publishSessionChange, resetWorkspaceSession } from "@/store/appStore";
 
 const route = getRouteApi("/_app/platform/tenants");
 const mb = 1024 * 1024;
-type Values = Pick<CreateTenantData["body"], "name" | "code" | "plan"> &
+type Values = Pick<
+  CreateTenantData["body"],
+  | "name"
+  | "code"
+  | "plan"
+  | "adminUsername"
+  | "adminDisplayName"
+  | "adminPassword"
+> &
   Pick<UpdateTenantData["body"], "status"> & {
     storage: number;
     expiry?: Dayjs | null;
@@ -62,7 +74,17 @@ function TenantEditor({
   );
   const save = useSave(
     "tenants",
-    async ({ name, code, plan, status, storage, expiry }: Values) => {
+    async ({
+      name,
+      code,
+      plan,
+      status,
+      storage,
+      expiry,
+      adminUsername,
+      adminDisplayName,
+      adminPassword,
+    }: Values) => {
       const maxStorageBytes = Math.round(storage * mb);
       if (!tenant)
         return createTenant({
@@ -71,6 +93,11 @@ function TenantEditor({
             name,
             plan,
             quota: { maxStorageBytes },
+            ...(adminUsername?.trim() && {
+              adminUsername: adminUsername.trim(),
+              adminDisplayName,
+              adminPassword,
+            }),
             expiresAt: expiry?.toISOString(),
           },
           throwOnError: true,
@@ -143,6 +170,52 @@ function TenantEditor({
       <Form.Item label="到期时间" name="expiry">
         <DatePicker showTime />
       </Form.Item>
+      {!tenant && (
+        <>
+          <Divider>初始管理员（可选）</Divider>
+          <Form.Item
+            name="adminUsername"
+            label="初始管理员用户名"
+            dependencies={["adminPassword"]}
+            rules={[
+              ({ getFieldValue }) =>
+                getFieldValue("adminPassword")
+                  ? requiredText
+                  : zodRule(z.string().optional()),
+            ]}
+          >
+            <Input autoComplete="off" />
+          </Form.Item>
+          <Form.Item name="adminDisplayName" label="初始管理员显示名">
+            <Input />
+          </Form.Item>
+          <Form.Item
+            name="adminPassword"
+            label="初始管理员密码"
+            dependencies={["adminUsername"]}
+            rules={[
+              ({ getFieldValue }) =>
+                zodRule(
+                  z
+                    .string()
+                    .optional()
+                    .refine(
+                      (v) =>
+                        (!v && !getFieldValue("adminUsername")?.trim()) ||
+                        Array.from(v ?? "").length >= 12,
+                      "密码至少 12 个字符",
+                    )
+                    .refine(
+                      (v) => new TextEncoder().encode(v).length <= 72,
+                      "密码最多 72 字节",
+                    ),
+                ),
+            ]}
+          >
+            <Input.Password autoComplete="new-password" />
+          </Form.Item>
+        </>
+      )}
     </FormModal>
   );
 }
@@ -156,6 +229,19 @@ export function ImpersonationModal({
 }) {
   const client = useQueryClient();
   const navigate = route.useNavigate();
+  const [keyword, setKeyword] = useState("");
+  const users = useQuery({
+    queryKey: ["tenants", tenant.id, "users", keyword],
+    queryFn: async ({ signal }) =>
+      (
+        await listTenantUsers({
+          path: recordPath(tenant.id),
+          query: { keyword, page: 1, pageSize: 50 },
+          signal,
+          throwOnError: true,
+        })
+      ).data.data.items,
+  });
   const proxy = useMutation({
     mutationFn: (
       input: Omit<PlatformImpersonateData["body"], "targetTenantId">,
@@ -200,13 +286,38 @@ export function ImpersonationModal({
     >
       <Form.Item
         name="targetUserId"
-        label="目标用户 ID"
+        label="目标用户"
         rules={[
           zodRule(z.string().regex(/^[1-9]\d{0,18}$/, "请输入有效的用户编号")),
         ]}
       >
-        <Input inputMode="numeric" />
+        <Select
+          showSearch={{ filterOption: false, onSearch: setKeyword }}
+          placeholder="搜索用户名或显示名"
+          loading={users.isFetching}
+          notFoundContent={
+            users.isFetching ? (
+              <Spin size="small" />
+            ) : users.error ? (
+              "加载失败"
+            ) : (
+              "未找到用户"
+            )
+          }
+          options={users.data?.map((u) => ({
+            label: `${u.displayName} (${u.username}) · ${u.id}`,
+            value: u.id,
+            disabled: u.status !== 1,
+          }))}
+        />
       </Form.Item>
+      {users.error && (
+        <Alert
+          type="error"
+          title="用户加载失败"
+          action={<Button onClick={() => void users.refetch()}>重试</Button>}
+        />
+      )}
       <Form.Item
         name="reason"
         label="代理原因"

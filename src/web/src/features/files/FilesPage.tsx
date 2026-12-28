@@ -171,7 +171,7 @@ export function FilesPage() {
                 />
               </Form.Item>
             </Filters>
-            <Permission code="files:read">
+            <Permission code="files:upload">
               <Button onClick={() => setOpen(true)}>上传文件</Button>
             </Permission>
           </>
@@ -205,7 +205,7 @@ export function FilesPage() {
                 >
                   下载
                 </Button>
-                <Permission code="files:read">
+                <Permission code="files:delete">
                   <Popconfirm
                     title="确定删除此文件？"
                     onConfirm={() => remove.mutate(r.id)}

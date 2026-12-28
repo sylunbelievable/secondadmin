@@ -3,6 +3,7 @@ import { App, Button, Form, Input, Select, Tag } from "antd";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import type { RoleDetailData } from "@/api/generated";
+import { Permission } from "@/components/pro/Permission";
 import { zodRule } from "@/lib/zodRule";
 
 /** 目录列表通用的路由参数。 */
@@ -56,11 +57,18 @@ export function Filters({
   search,
   change,
   create,
+  createCode,
 }: {
   search: z.output<typeof listSearch>;
   change: (value: z.output<typeof listSearch>) => void;
   create: () => void;
+  createCode?: string;
 }) {
+  const button = (
+    <Button type="primary" onClick={create}>
+      新建
+    </Button>
+  );
   return (
     <>
       <Input.Search
@@ -80,9 +88,11 @@ export function Filters({
         value={search.status}
         onChange={(status) => change({ ...search, status, page: 1 })}
       />
-      <Button type="primary" onClick={create}>
-        新建
-      </Button>
+      {createCode ? (
+        <Permission code={createCode}>{button}</Permission>
+      ) : (
+        button
+      )}
     </>
   );
 }

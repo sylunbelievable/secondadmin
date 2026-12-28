@@ -34,6 +34,7 @@ import { passwordRule } from "@/features/auth/password";
 import { requiredText } from "@/features/dashboard/catalog";
 import { AccountSummary } from "@/features/dashboard/DashboardPage";
 import { directUpload } from "@/features/files/upload";
+import { Devices } from "@/features/sessions/SessionsPage";
 import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
 import { resetWorkspaceSession, useAppStore } from "@/store/appStore";
 import styles from "./ProfilePage.module.css";
@@ -74,6 +75,9 @@ export function ProfilePage() {
           identity={data}
           platform={mode === "platform"}
         />
+      )}
+      {data && (
+        <Devices principal={data.principal} platform={mode === "platform"} />
       )}
       <Card title="修改密码">
         {blocked && (

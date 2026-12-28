@@ -191,22 +191,26 @@ function Actions({ row }: { row: DictionaryRecord | ItemRecord }) {
     },
   });
   return (
-    <Permission code="dictionaries:read">
-      <Button type="link" onClick={() => setOpen(true)}>
-        编辑
-      </Button>
-      <Popconfirm
-        title={parent ? "确定删除字典项？" : "确定删除字典？"}
-        onConfirm={() => remove.mutate()}
-      >
-        <Button type="link" danger loading={remove.isPending}>
-          删除
+    <>
+      <Permission code="dictionaries:update">
+        <Button type="link" onClick={() => setOpen(true)}>
+          编辑
         </Button>
-      </Popconfirm>
+      </Permission>
+      <Permission code="dictionaries:delete">
+        <Popconfirm
+          title={parent ? "确定删除字典项？" : "确定删除字典？"}
+          onConfirm={() => remove.mutate()}
+        >
+          <Button type="link" danger loading={remove.isPending}>
+            删除
+          </Button>
+        </Popconfirm>
+      </Permission>
       {open && (
         <Editor parent={parent} row={row} close={() => setOpen(false)} />
       )}
-    </Permission>
+    </>
   );
 }
 function Items({ id }: { id: string }) {
@@ -228,7 +232,7 @@ function Items({ id }: { id: string }) {
     );
   return (
     <>
-      <Permission code="dictionaries:read">
+      <Permission code="dictionaries:create">
         <Button type="primary" onClick={() => setOpen(true)}>
           新增字典项
         </Button>
@@ -299,7 +303,7 @@ export function DictionariesPage() {
                 <Select allowClear placeholder="全部状态" options={options} />
               </Form.Item>
             </Filters>
-            <Permission code="dictionaries:read">
+            <Permission code="dictionaries:create">
               <Button onClick={() => setOpen(true)}>新增字典</Button>
             </Permission>
           </>

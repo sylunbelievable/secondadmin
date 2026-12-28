@@ -12,6 +12,7 @@ import {
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
+import { Permission } from "@/components/pro/Permission";
 import {
   Filters,
   recordPath,
@@ -59,6 +60,7 @@ export function RolesPage() {
         rowKey="id"
         toolbar={
           <Filters
+            createCode="roles:create"
             search={search}
             change={change}
             create={() => setEdit(null)}
@@ -81,21 +83,31 @@ export function RolesPage() {
             title: "操作",
             render: (_, role) => (
               <Space>
-                <Button onClick={() => setEdit(role)}>编辑</Button>
-                <Button onClick={() => setAssignment({ role, kind: "menus" })}>
-                  菜单授权
-                </Button>
-                <Button onClick={() => setAssignment({ role, kind: "apis" })}>
-                  接口授权
-                </Button>
-                <Popconfirm
-                  title={`删除角色 ${role.name}？`}
-                  onConfirm={() => remove.mutate(role.id)}
-                >
-                  <Button danger disabled={remove.isPending}>
-                    删除
+                <Permission code="roles:update">
+                  <Button onClick={() => setEdit(role)}>编辑</Button>
+                </Permission>
+                <Permission code="roles:assign">
+                  <Button
+                    onClick={() => setAssignment({ role, kind: "menus" })}
+                  >
+                    菜单授权
                   </Button>
-                </Popconfirm>
+                </Permission>
+                <Permission code="roles:assign">
+                  <Button onClick={() => setAssignment({ role, kind: "apis" })}>
+                    接口授权
+                  </Button>
+                </Permission>
+                <Permission code="roles:delete">
+                  <Popconfirm
+                    title={`删除角色 ${role.name}？`}
+                    onConfirm={() => remove.mutate(role.id)}
+                  >
+                    <Button danger disabled={remove.isPending}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Permission>
               </Space>
             ),
           },

@@ -1,9 +1,26 @@
 import {
+  ApartmentOutlined,
+  ApiOutlined,
+  AppstoreOutlined,
+  AuditOutlined,
   BellOutlined,
+  BookOutlined,
+  ClockCircleOutlined,
+  ControlOutlined,
+  DashboardOutlined,
+  FileProtectOutlined,
+  FolderOpenOutlined,
+  LaptopOutlined,
   MenuFoldOutlined,
+  MenuOutlined,
   MenuUnfoldOutlined,
   MoonOutlined,
+  SafetyOutlined,
+  ScheduleOutlined,
+  SettingOutlined,
   SunOutlined,
+  TeamOutlined,
+  UserOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -56,17 +73,46 @@ import { UserAvatar } from "../pro/UserAvatar";
 import { StatusView } from "../status/StatusView";
 import styles from "./AdminLayout.module.css";
 
+const menuIcons = new Map(
+  Object.entries({
+    DashboardOutlined,
+    SettingOutlined,
+    ApartmentOutlined,
+    UserOutlined,
+    SafetyOutlined,
+    BookOutlined,
+    FolderOpenOutlined,
+    ScheduleOutlined,
+    ClockCircleOutlined,
+    AuditOutlined,
+    ControlOutlined,
+    LaptopOutlined,
+    BellOutlined,
+    TeamOutlined,
+    ApiOutlined,
+    MenuOutlined,
+    FileProtectOutlined,
+    AppstoreOutlined,
+  }),
+);
 const platformPages = [
-  { key: "/platform/tenants", label: "租户管理" },
-  { key: "/platform/menus", label: "菜单管理" },
-  { key: "/platform/apis", label: "接口管理" },
-  { key: "/platform/cron", label: "定时任务" },
-  { key: "/platform/audit", label: "平台审计" },
+  { key: "/platform/tenants", icon: <ApartmentOutlined />, label: "租户管理" },
+  { key: "/platform/menus", icon: <MenuOutlined />, label: "菜单管理" },
+  { key: "/platform/apis", icon: <ApiOutlined />, label: "接口管理" },
+  { key: "/platform/cron", icon: <ClockCircleOutlined />, label: "定时任务" },
+  { key: "/platform/audit", icon: <AuditOutlined />, label: "平台审计" },
+  { key: "/platform/settings", label: "系统参数", icon: <ControlOutlined /> },
 ];
-function navigation(platform: boolean, tree: (MenuRecord | null)[] = []) {
+/** 先收集整棵菜单树的权限，再筛选可见导航。 */
+export function navigation(
+  platform: boolean,
+  tree: (MenuRecord | null)[] = [],
+) {
   const codes = new Set<string>();
   const titles = new Map([
     ["/", "工作台"],
+    ["/system/settings", "系统参数"],
+    ["/system/sessions", "在线会话"],
     ["/profile", "个人中心"],
     ["/notifications", "消息中心"],
     ["/system/departments", "部门管理"],
@@ -80,22 +126,35 @@ function navigation(platform: boolean, tree: (MenuRecord | null)[] = []) {
       if (node.code) codes.add(node.code);
       if (node.permission) codes.add(node.permission);
       const children = build(node.children ?? []);
-      if (!node.visible) continue;
+      if (!node.visible || node.type === 3 || node.path === "/dashboard")
+        continue;
+      const Icon = menuIcons.get(node.icon) ?? AppstoreOutlined;
+      const icon = <Icon />;
       if (children.length)
-        items.push({ key: `group-${node.id}`, label: node.name, children });
-      else if (/^\/(?!\/)/.test(node.path) && node.path !== "/") {
+        items.push({
+          key: `group-${node.id}`,
+          label: node.name,
+          icon,
+          children,
+        });
+      else if (
+        node.type === 2 &&
+        internalPath(node.path) &&
+        node.path !== "/"
+      ) {
         titles.set(node.path, node.name);
-        items.push({ key: node.path, label: node.name });
+        items.push({ key: node.path, label: node.name, icon });
       }
     }
     return items;
   }
+  const dynamic = build(tree);
   if (platform)
     for (const item of platformPages) titles.set(item.key, item.label);
   return {
     items: [
-      { key: "/", label: "工作台" },
-      ...(platform ? platformPages : build(tree)),
+      { key: "/", label: "工作台", icon: <DashboardOutlined /> },
+      ...(platform ? platformPages : dynamic),
     ],
     titles,
     access: { platform, codes },
@@ -124,6 +183,7 @@ function WorkspaceTabs({ title }: { title: string }) {
     <Tabs
       type="editable-card"
       hideAdd
+      tabBarStyle={{ marginBottom: 0 }}
       size="small"
       activeKey={pathname}
       onChange={(key) =>
@@ -289,6 +349,7 @@ export function AdminLayout({
         </Drawer>
       ) : (
         <Layout.Sider
+          className={styles.sider}
           theme="light"
           width={220}
           collapsedWidth={64}
@@ -379,6 +440,9 @@ export function AdminLayout({
             </Dropdown>
           </Flex>
         </Layout.Header>
+        <div className={styles.tabBar}>
+          <WorkspaceTabs title={title} />
+        </div>
         {info && (
           <Alert
             banner
@@ -403,7 +467,6 @@ export function AdminLayout({
           />
         )}
         <Layout.Content className={styles.content}>
-          <WorkspaceTabs title={title} />
           <PermissionContext.Provider value={access}>
             <ErrorBoundary
               key={version}

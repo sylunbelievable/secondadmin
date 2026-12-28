@@ -470,13 +470,15 @@ function CronTable({ scope }: { scope: Scope }) {
             >
               刷新
             </Button>
-            <Button
-              type="primary"
-              disabled={!handlers.data?.length}
-              onClick={() => setEditor(null)}
-            >
-              新建定时任务
-            </Button>
+            <Permission code="cron:create">
+              <Button
+                type="primary"
+                disabled={!handlers.data?.length}
+                onClick={() => setEditor(null)}
+              >
+                新建定时任务
+              </Button>
+            </Permission>
           </>
         }
         columns={[
@@ -504,17 +506,22 @@ function CronTable({ scope }: { scope: Scope }) {
           {
             title: "启用状态",
             render: (_, row) => (
-              <Switch
-                aria-label={`启用 ${row.name}`}
-                checked={row.enabled}
-                disabled={action.isPending}
-                loading={
-                  action.isPending &&
-                  action.variables.type === "toggle" &&
-                  action.variables.row.id === row.id
-                }
-                onChange={() => action.mutate({ type: "toggle", row })}
-              />
+              <Permission
+                code="cron:update"
+                fallback={row.enabled ? "已启用" : "已暂停"}
+              >
+                <Switch
+                  aria-label={`启用 ${row.name}`}
+                  checked={row.enabled}
+                  disabled={action.isPending}
+                  loading={
+                    action.isPending &&
+                    action.variables.type === "toggle" &&
+                    action.variables.row.id === row.id
+                  }
+                  onChange={() => action.mutate({ type: "toggle", row })}
+                />
+              </Permission>
             ),
           },
           {
@@ -535,15 +542,17 @@ function CronTable({ scope }: { scope: Scope }) {
             title: "操作",
             render: (_, row) => (
               <Space size={0}>
-                <Popconfirm
-                  title="确认立即执行？"
-                  okText="确认执行"
-                  onConfirm={() => action.mutate({ type: "run", row })}
-                >
-                  <Button type="link" disabled={action.isPending}>
-                    立即执行
-                  </Button>
-                </Popconfirm>
+                <Permission code="cron:run">
+                  <Popconfirm
+                    title="确认立即执行？"
+                    okText="确认执行"
+                    onConfirm={() => action.mutate({ type: "run", row })}
+                  >
+                    <Button type="link" disabled={action.isPending}>
+                      立即执行
+                    </Button>
+                  </Popconfirm>
+                </Permission>
                 <Button type="link" onClick={() => setId(row.id)}>
                   详情
                 </Button>
@@ -564,18 +573,22 @@ function CronTable({ scope }: { scope: Scope }) {
                     执行记录
                   </Button>
                 )}
-                <Button type="link" onClick={() => setEditor(row)}>
-                  编辑
-                </Button>
-                <Popconfirm
-                  title="确认删除定时任务？"
-                  okText="确认删除"
-                  onConfirm={() => action.mutate({ type: "remove", row })}
-                >
-                  <Button type="link" danger disabled={action.isPending}>
-                    删除
+                <Permission code="cron:update">
+                  <Button type="link" onClick={() => setEditor(row)}>
+                    编辑
                   </Button>
-                </Popconfirm>
+                </Permission>
+                <Permission code="cron:delete">
+                  <Popconfirm
+                    title="确认删除定时任务？"
+                    okText="确认删除"
+                    onConfirm={() => action.mutate({ type: "remove", row })}
+                  >
+                    <Button type="link" danger disabled={action.isPending}>
+                      删除
+                    </Button>
+                  </Popconfirm>
+                </Permission>
               </Space>
             ),
           },

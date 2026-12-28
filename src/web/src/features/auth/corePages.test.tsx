@@ -17,6 +17,7 @@ import { App, ConfigProvider } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as sdk from "@/api/generated";
+import { PermissionContext } from "@/components/pro/Permission";
 import { routeTree } from "@/routeTree.gen";
 import * as store from "@/store/appStore";
 
@@ -44,6 +45,19 @@ vi.mock("@/api/generated", async (importOriginal) => {
       },
     }),
     systemPing: result({ engine: "gin", environment: "开发", status: "正常" }),
+    deptList: result([]),
+    userList: result({
+      items: [
+        {
+          id: "1234567890123456789",
+          username: "tester",
+          avatar: {},
+          status: 1,
+        },
+      ],
+      total: 1,
+    }),
+    userUnlock: result({}),
     roleList: result({
       items: [{ id: "1234567890123456789", name: "审计员", status: 1 }],
       total: 1,
@@ -65,6 +79,7 @@ vi.mock("@/api/generated", async (importOriginal) => {
     roleSetMenus: result({}),
     roleApis: result({ apiIds: ["1", "500"] }),
     roleSetApis: result({}),
+    createTenant: result({}),
     updateTenant: result({}),
     listTenants: result({
       items: [
@@ -76,6 +91,16 @@ vi.mock("@/api/generated", async (importOriginal) => {
         },
       ],
       total: 1,
+    }),
+    listTenantUsers: result({
+      items: [
+        {
+          id: "1234567890123456789",
+          displayName: "测试",
+          username: "test",
+          status: 1,
+        },
+      ],
     }),
     platformImpersonate: result({
       accessToken: "proxy",
@@ -114,7 +139,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-function mount(path: string) {
+function mount(path: string, codes = ["roles:assign"]) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 30000 } },
   });
@@ -129,7 +154,11 @@ function mount(path: string) {
     >
       <App>
         <QueryClientProvider client={client}>
-          <RouterProvider router={router} />
+          <PermissionContext.Provider
+            value={{ platform: false, codes: new Set(codes) }}
+          >
+            <RouterProvider router={router} />
+          </PermissionContext.Provider>
         </QueryClientProvider>
       </App>
     </ConfigProvider>,
@@ -194,8 +223,9 @@ it("代理登录清除平台缓存并携带代理身份返回工作台", async (
   const { client, router } = mount("/platform/tenants");
   client.setQueryData(["private"], "平台数据");
   fireEvent.click(await screen.findByText("代理登录"));
+  fireEvent.mouseDown(await screen.findByLabelText("目标用户"));
+  fireEvent.click(await screen.findByText(`测试 (test) · ${id}`));
   for (const [label, value] of [
-    ["目标用户 ID", id],
     ["代理原因", "排查租户问题"],
     ["平台密码", "secret"],
   ])
@@ -280,4 +310,66 @@ it("身份响应与已绑定的租户不一致时拒绝挂载工作区", async (
   const { router } = mount("/");
   await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
   expect(store.useAppStore.getState().sessionInvalidated).toBe(true);
+});
+
+it("角色只读时隐藏新建、编辑、删除与授权", async () => {
+  mount("/system/roles", ["roles:read"]);
+  await screen.findByText("审计员");
+  for (const name of [/新\s*建/, /编\s*辑/, /删\s*除/, "菜单授权", "接口授权"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+});
+it("未知页面显示工作台入口", async () => {
+  mount("/no-such-route");
+  expect(
+    await screen.findByText("请检查访问地址或返回工作台继续操作"),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("link", { name: "返回首页" }).getAttribute("href"),
+  ).toBe("/");
+});
+it("新建租户时初始管理员用户名与密码需配套提交", async () => {
+  store.useAppStore.setState({ workspaceMode: "platform" });
+  mount("/platform/tenants");
+  fireEvent.click(await screen.findByRole("button", { name: /新\s*建/ }));
+  for (const [label, value] of [
+    ["租户编码", "sample"],
+    ["租户名称", "测试"],
+    ["初始管理员用户名", "owner"],
+    ["初始管理员显示名", "管理员"],
+    ["初始管理员密码", "short"],
+  ])
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  expect(await screen.findByText("密码至少 12 个字符")).toBeTruthy();
+  expect(sdk.createTenant).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("初始管理员密码"), {
+    target: { value: "test-password" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
+  await waitFor(() =>
+    expect(sdk.createTenant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({
+          adminUsername: "owner",
+          adminPassword: "test-password",
+          adminDisplayName: "管理员",
+        }),
+      }),
+    ),
+  );
+});
+
+it("仅解锁权限允许确认解锁并隐藏其他用户操作", async () => {
+  mount("/system/users", ["users:unlock"]);
+  fireEvent.click(await screen.findByText("解除锁定"));
+  for (const name of [/新\s*建/, /编\s*辑/, /删\s*除/, "分配角色", "重置密码"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(sdk.userUnlock).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: /确\s*定/ }));
+  await waitFor(() =>
+    expect(sdk.userUnlock).toHaveBeenCalledWith({
+      path: { id },
+      throwOnError: true,
+    }),
+  );
 });

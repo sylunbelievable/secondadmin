@@ -39,10 +39,7 @@ export function AccountSummary() {
               {
                 key: "plan",
                 label: "套餐",
-                children:
-                  "plan" in tenant && typeof tenant.plan === "string"
-                    ? tenant.plan
-                    : "未提供",
+                children: tenant.plan || "未提供",
               },
             ]
           : []),

@@ -94,7 +94,17 @@ function mount(scope: "tenant" | "platform", authorized = true) {
         <PermissionContext.Provider
           value={{
             platform: scope === "platform",
-            codes: new Set(authorized ? ["cron:read"] : []),
+            codes: new Set(
+              authorized
+                ? [
+                    "cron:read",
+                    "cron:create",
+                    "cron:update",
+                    "cron:run",
+                    "cron:delete",
+                  ]
+                : [],
+            ),
           }}
         >
           <CronJobsPage scope={scope} />

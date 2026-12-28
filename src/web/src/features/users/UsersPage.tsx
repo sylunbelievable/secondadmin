@@ -32,10 +32,12 @@ import {
   userRemove,
   userReset,
   userSetRoles,
+  userUnlock,
 } from "@/api/generated";
 import { identityOptions } from "@/api/session";
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
+import { Permission } from "@/components/pro/Permission";
 import { UserAvatar } from "@/components/pro/UserAvatar";
 import { StatusView } from "@/components/status/StatusView";
 import { passwordRule } from "@/features/auth/password";
@@ -184,6 +186,9 @@ export function UsersPage() {
       refresh();
     },
   );
+  const unlock = useSave("users", (id: string) =>
+    userUnlock({ path: recordPath(id), throwOnError: true }),
+  );
   const remove = useSave(
     "users",
     (id: string) => userRemove({ path: recordPath(id), throwOnError: true }),
@@ -259,6 +264,7 @@ export function UsersPage() {
             rowKey="id"
             toolbar={
               <Filters
+                createCode="users:create"
                 search={search}
                 change={change}
                 create={() => setEdit(null)}
@@ -297,26 +303,50 @@ export function UsersPage() {
                 title: "操作",
                 render: (_, user) => (
                   <Space>
-                    <Button onClick={() => setEdit(user)}>编辑</Button>
-                    <Button onClick={() => setRoles(user)}>分配角色</Button>
-                    <Tooltip title={proxy ? "代理期间不能重置密码" : undefined}>
-                      <span>
+                    <Permission code="users:update">
+                      <Button onClick={() => setEdit(user)}>编辑</Button>
+                    </Permission>
+                    <Permission code="users:roles">
+                      <Button onClick={() => setRoles(user)}>分配角色</Button>
+                    </Permission>
+                    <Permission code="users:reset_password">
+                      <Tooltip
+                        title={proxy ? "代理期间不能重置密码" : undefined}
+                      >
+                        <span>
+                          <Button
+                            disabled={proxy}
+                            onClick={() => setTarget(user)}
+                          >
+                            重置密码
+                          </Button>
+                        </span>
+                      </Tooltip>
+                    </Permission>
+                    <Permission code="users:unlock">
+                      <Popconfirm
+                        disabled={proxy}
+                        title="确认解除锁定？"
+                        onConfirm={() => unlock.mutate(user.id)}
+                      >
                         <Button
-                          disabled={proxy}
-                          onClick={() => setTarget(user)}
+                          title={proxy ? "代理期间不能解除锁定" : undefined}
+                          disabled={proxy || unlock.isPending}
                         >
-                          重置密码
+                          解除锁定
                         </Button>
-                      </span>
-                    </Tooltip>
-                    <Popconfirm
-                      title={`删除用户 ${user.username}？`}
-                      onConfirm={() => remove.mutate(user.id)}
-                    >
-                      <Button danger disabled={remove.isPending}>
-                        删除
-                      </Button>
-                    </Popconfirm>
+                      </Popconfirm>
+                    </Permission>
+                    <Permission code="users:delete">
+                      <Popconfirm
+                        title={`删除用户 ${user.username}？`}
+                        onConfirm={() => remove.mutate(user.id)}
+                      >
+                        <Button danger disabled={remove.isPending}>
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    </Permission>
                   </Space>
                 ),
               },

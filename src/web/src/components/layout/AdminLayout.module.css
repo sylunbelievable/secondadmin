@@ -1,7 +1,18 @@
 .shell {
   min-height: 100dvh;
 }
+.sider {
+  border-inline-end: 1px solid var(--ant-color-border-secondary);
+}
+.tabBar {
+  background: var(--ant-color-bg-container);
+  border-top: 1px solid var(--ant-color-border-secondary);
+  border-bottom: 1px solid var(--ant-color-border-secondary);
+  padding-inline: var(--ant-padding-md);
+  padding-top: var(--ant-padding-xs);
+}
 .brand {
+  border-bottom: 1px solid var(--ant-color-border-secondary);
   height: 64px;
   color: var(--ant-color-primary);
   font-size: var(--ant-font-size-lg);
