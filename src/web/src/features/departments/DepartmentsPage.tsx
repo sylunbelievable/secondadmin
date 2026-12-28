@@ -20,6 +20,7 @@ import {
   TreeSelect,
 } from "antd";
 import { useRef, useState } from "react";
+import { z } from "zod";
 import {
   type Record as Dept,
   type DeptCreateData,
@@ -35,13 +36,16 @@ import { Permission } from "@/components/pro/Permission";
 import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
 import {
+  codeRule,
   Filters,
+  optionalEmailRule,
+  optionalPhoneRule,
   recordPath,
   requiredText,
   StatusField,
   statusColumn,
 } from "@/features/dashboard/catalog";
-import { applyServerFieldErrors } from "@/lib/zodRule";
+import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
 
 const route = getRouteApi("/_app/system/departments");
 type Node = Dept & {
@@ -183,7 +187,7 @@ function Editor({
       <Form.Item name="name" label="部门名称" rules={[requiredText]}>
         <Input />
       </Form.Item>
-      <Form.Item name="code" label="编码" rules={[requiredText]}>
+      <Form.Item name="code" label="编码" rules={[codeRule]}>
         <Input />
       </Form.Item>
       <Form.Item name="leaderUserId" label="负责人">
@@ -194,14 +198,26 @@ function Editor({
           loading={users.isFetching}
         />
       </Form.Item>
-      <Form.Item name="phone" label="联系电话">
+      <Form.Item name="phone" label="联系电话" rules={[optionalPhoneRule]}>
         <Input />
       </Form.Item>
-      <Form.Item name="email" label="邮箱">
+      <Form.Item name="email" label="邮箱" rules={[optionalEmailRule]}>
         <Input />
       </Form.Item>
-      <Form.Item name="sort" label="排序">
-        <InputNumber precision={0} />
+      <Form.Item
+        name="sort"
+        label="排序"
+        rules={[
+          zodRule(
+            z
+              .number({ error: "请输入排序" })
+              .int("排序必须为整数")
+              .min(0, "排序不能小于 0")
+              .optional(),
+          ),
+        ]}
+      >
+        <InputNumber min={0} precision={0} />
       </Form.Item>
       <StatusField />
     </FormDrawer>
@@ -245,14 +261,14 @@ export function DepartmentsPage() {
   return (
     <Card title="部门管理">
       <Flex vertical gap="middle">
-        <Space wrap>
+        <Flex wrap gap="small" align="center">
           <Filters
             createCode="departments:create"
             search={search}
             change={(search) => void navigate({ search })}
             create={() => create()}
           />
-        </Space>
+        </Flex>
         {list.error ? (
           <StatusView kind="server-error" onRetry={() => void list.refetch()} />
         ) : (

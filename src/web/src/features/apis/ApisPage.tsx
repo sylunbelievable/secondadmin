@@ -14,6 +14,7 @@ import {
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormDrawer } from "@/components/pro/FormDrawer";
 import {
+  codeRule,
   Filters,
   recordPath,
   requiredText,
@@ -63,6 +64,7 @@ export function ApisPage() {
         toolbar={
           <>
             <Input.Search
+              style={{ width: 240, maxWidth: "100%" }}
               enterButton="搜索"
               key={groupName}
               aria-label="接口分组"
@@ -122,7 +124,7 @@ export function ApisPage() {
           onFinish={save.mutate}
           confirmLoading={save.isPending}
         >
-          <Form.Item label="接口编码" name="code" rules={[requiredText]}>
+          <Form.Item label="接口编码" name="code" rules={[codeRule]}>
             <Input />
           </Form.Item>
           <Form.Item label="分组" name="groupName">

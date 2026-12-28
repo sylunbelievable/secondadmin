@@ -112,7 +112,8 @@ export function ProfilePage() {
               ({ getFieldValue }) =>
                 zodRule(
                   z
-                    .string()
+                    .string({ error: "请再次输入新密码" })
+                    .min(1, "请再次输入新密码")
                     .refine(
                       (v) => v === getFieldValue("newPassword"),
                       "两次密码不一致",

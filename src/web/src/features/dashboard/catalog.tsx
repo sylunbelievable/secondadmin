@@ -52,6 +52,27 @@ export function StatusField({ disabled = false }) {
 export const requiredText = zodRule(
   z.string({ error: "请填写此项" }).trim().min(1, "请填写此项"),
 );
+/** 通用编码校验：必填、1-64 字符、禁止空白与控制字符。 */
+export const codeRule = zodRule(
+  z
+    .string({ error: "请填写编码" })
+    .trim()
+    .min(1, "请填写编码")
+    .max(64, "编码最多 64 个字符")
+    .refine((v) => !/[\s\p{Cc}]/u.test(v), "编码不能包含空格或控制字符"),
+);
+/** 可选邮箱校验：留空放行，填写时校验合法邮箱格式。 */
+export const optionalEmailRule = zodRule(
+  z.union([z.email("请输入合法的邮箱地址"), z.literal("")]).optional(),
+);
+/** 可选联系电话校验：留空放行，填写时仅允许数字及常见分隔符。 */
+export const optionalPhoneRule = zodRule(
+  z
+    .string()
+    .trim()
+    .regex(/^$|^[0-9+\-\s()]{5,24}$/, "请输入合法的联系电话")
+    .optional(),
+);
 /** 搜索提交后回到第一页。 */
 export function Filters({
   search,
@@ -72,6 +93,7 @@ export function Filters({
   return (
     <>
       <Input.Search
+        style={{ width: 260, maxWidth: "100%" }}
         enterButton="搜索"
         key={search.keyword}
         aria-label="关键词"
@@ -81,6 +103,7 @@ export function Filters({
         onSearch={(keyword) => change({ ...search, keyword, page: 1 })}
       />
       <Select
+        style={{ minWidth: 120 }}
         aria-label="状态"
         placeholder="全部状态"
         allowClear

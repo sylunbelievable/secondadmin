@@ -14,6 +14,7 @@ import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";
 import {
+  codeRule,
   Filters,
   recordPath,
   requiredText,
@@ -125,7 +126,7 @@ export function RolesPage() {
           <Form.Item label="角色名称" name="name" rules={[requiredText]}>
             <Input />
           </Form.Item>
-          <Form.Item label="编码" name="code" rules={[requiredText]}>
+          <Form.Item label="编码" name="code" rules={[codeRule]}>
             <Input />
           </Form.Item>
           <Form.Item label="说明" name="description">

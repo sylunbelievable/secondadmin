@@ -175,45 +175,85 @@ function TenantEditor({
         <>
           <Divider>初始管理员（可选）</Divider>
           <Form.Item
-            name="adminUsername"
-            label="初始管理员用户名"
-            dependencies={["adminPassword"]}
-            rules={[
-              ({ getFieldValue }) =>
-                getFieldValue("adminPassword")
-                  ? requiredText
-                  : zodRule(z.string().optional()),
-            ]}
+            noStyle
+            shouldUpdate={(a, b) =>
+              a.adminUsername !== b.adminUsername ||
+              a.adminPassword !== b.adminPassword
+            }
           >
-            <Input autoComplete="off" />
-          </Form.Item>
-          <Form.Item name="adminDisplayName" label="初始管理员显示名">
-            <Input />
-          </Form.Item>
-          <Form.Item
-            name="adminPassword"
-            label="初始管理员密码"
-            dependencies={["adminUsername"]}
-            rules={[
-              ({ getFieldValue }) =>
-                zodRule(
-                  z
-                    .string()
-                    .optional()
-                    .refine(
-                      (v) =>
-                        (!v && !getFieldValue("adminUsername")?.trim()) ||
-                        Array.from(v ?? "").length >= 12,
-                      "密码至少 12 个字符",
-                    )
-                    .refine(
-                      (v) => new TextEncoder().encode(v).length <= 72,
-                      "密码最多 72 字节",
-                    ),
-                ),
-            ]}
-          >
-            <Input.Password autoComplete="new-password" />
+            {({ getFieldValue }) => {
+              const hasUser = Boolean(getFieldValue("adminUsername")?.trim());
+              const hasPass = Boolean(getFieldValue("adminPassword"));
+              return (
+                <>
+                  <Form.Item
+                    name="adminUsername"
+                    label="初始管理员用户名"
+                    dependencies={["adminPassword"]}
+                    rules={[
+                      zodRule(
+                        z
+                          .string()
+                          .optional()
+                          .superRefine((raw, ctx) => {
+                            const v = raw?.trim() ?? "";
+                            if (!v) {
+                              if (hasPass)
+                                ctx.addIssue({
+                                  code: "custom",
+                                  message: "请填写初始管理员用户名",
+                                });
+                              return;
+                            }
+                            if (/[\s\p{Cc}]/u.test(v))
+                              ctx.addIssue({
+                                code: "custom",
+                                message: "用户名不能包含空格或控制字符",
+                              });
+                            else if (new TextEncoder().encode(v).length > 128)
+                              ctx.addIssue({
+                                code: "custom",
+                                message: "用户名最多 128 字节",
+                              });
+                          }),
+                        { required: hasPass },
+                      ),
+                    ]}
+                  >
+                    <Input autoComplete="off" />
+                  </Form.Item>
+                  <Form.Item name="adminDisplayName" label="初始管理员显示名">
+                    <Input />
+                  </Form.Item>
+                  <Form.Item
+                    name="adminPassword"
+                    label="初始管理员密码"
+                    dependencies={["adminUsername"]}
+                    rules={[
+                      zodRule(
+                        z
+                          .string()
+                          .optional()
+                          .refine(
+                            (v) =>
+                              (!v && !hasUser) ||
+                              Array.from(v ?? "").length >= 12,
+                            "密码至少 12 个字符",
+                          )
+                          .refine(
+                            (v) =>
+                              new TextEncoder().encode(v ?? "").length <= 72,
+                            "密码最多 72 字节",
+                          ),
+                        { required: hasUser },
+                      ),
+                    ]}
+                  >
+                    <Input.Password autoComplete="new-password" />
+                  </Form.Item>
+                </>
+              );
+            }}
           </Form.Item>
         </>
       )}

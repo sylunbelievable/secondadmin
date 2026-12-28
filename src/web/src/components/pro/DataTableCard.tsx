@@ -42,7 +42,7 @@ export function DataTableCard<T extends object>({
       extra={isRefetching && <Spin size="small" aria-label="刷新中" />}
     >
       {toolbar && (
-        <Flex wrap gap="small" className={styles.toolbar}>
+        <Flex wrap gap="small" align="center" className={styles.toolbar}>
           {toolbar}
         </Flex>
       )}

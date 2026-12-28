@@ -119,6 +119,14 @@ const presets = [
   ["每周一 03:00", "0 3 * * 1"],
 ] as const;
 const required = z.string().trim().min(1, "请填写此项");
+/** 校验标准 5 段 Cron 表达式（分 时 日 月 周）。 */
+const cronExprRule = zodRule(
+  z
+    .string()
+    .trim()
+    .min(1, "请填写 Cron 表达式")
+    .regex(/^(\S+\s+){4}\S+$/, "请输入 5 段标准 Cron 表达式，如 */5 * * * *"),
+);
 const payloadRule = zodRule(
   z.string().refine((value) => {
     try {
@@ -241,7 +249,7 @@ function CronEditor({
       <Form.Item
         name="cronExpr"
         label="Cron 表达式"
-        rules={[zodRule(required)]}
+        rules={[cronExprRule]}
         extra={
           <Flex wrap>
             {presets.map(([label, expr]) => (

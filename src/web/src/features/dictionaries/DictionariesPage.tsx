@@ -36,6 +36,7 @@ import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";
 import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
+import { codeRule } from "@/features/dashboard/catalog";
 import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
 import { Filters, sdkId, TextFilter } from "../logs/ops";
 
@@ -127,7 +128,7 @@ function Editor({
         label={parent ? "值" : "编码"}
         name={parent ? "value" : "code"}
         required
-        rules={required}
+        rules={parent ? required : [codeRule]}
       >
         <Input />
       </Form.Item>

@@ -20,6 +20,7 @@ import {
   TreeSelect,
 } from "antd";
 import { type ReactNode, useMemo, useRef, useState } from "react";
+import { z } from "zod";
 import {
   type MenuCreateData,
   menuCreate,
@@ -31,12 +32,14 @@ import { FormDrawer } from "@/components/pro/FormDrawer";
 import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
 import {
+  codeRule,
   recordPath,
   requiredText,
   StatusField,
   statusColumn,
   useSave,
 } from "@/features/dashboard/catalog";
+import { zodRule } from "@/lib/zodRule";
 import { type MenuNode, menuTree } from "./tree";
 
 // 菜单类型选项与 Tag 语义色、图标映射，配合文字与图标区分层级类型。
@@ -169,27 +172,112 @@ export function MenusPage() {
               fieldNames={{ label: "name", value: "id" }}
             />
           </Form.Item>
-          <Form.Item name="code" label="编码" rules={[requiredText]}>
+          <Form.Item name="code" label="编码" rules={[codeRule]}>
             <Input />
           </Form.Item>
           <Form.Item name="name" label="名称" rules={[requiredText]}>
             <Input />
           </Form.Item>
-          <Form.Item name="type" label="类型">
+          <Form.Item
+            name="type"
+            label="类型"
+            rules={[
+              zodRule(
+                z.union([z.literal(1), z.literal(2), z.literal(3)], {
+                  error: "请选择类型",
+                }),
+              ),
+            ]}
+          >
             <Select options={types} />
           </Form.Item>
-          {[
-            ["path", "路径"],
-            ["component", "组件"],
-            ["icon", "图标"],
-            ["permission", "权限标识"],
-          ].map(([name, label]) => (
-            <Form.Item key={name} name={name} label={label}>
-              <Input />
-            </Form.Item>
-          ))}
-          <Form.Item name="sort" label="排序">
-            <InputNumber precision={0} />
+          <Form.Item noStyle shouldUpdate={(a, b) => a.type !== b.type}>
+            {({ getFieldValue }) => {
+              const menuType = getFieldValue("type");
+              return (
+                <>
+                  <Form.Item
+                    name="path"
+                    label="路径"
+                    rules={[
+                      menuType === 2
+                        ? zodRule(
+                            z
+                              .string({ error: "菜单类型必须填写路由路径" })
+                              .trim()
+                              .regex(
+                                /^\/[^\s?#]*$/,
+                                "请输入以 / 开头的合法路由路径",
+                              ),
+                          )
+                        : zodRule(
+                            z
+                              .string()
+                              .trim()
+                              .regex(
+                                /^$|^\/[^\s?#]*$/,
+                                "路径需以 / 开头且不能包含空格",
+                              )
+                              .optional(),
+                          ),
+                    ]}
+                  >
+                    <Input
+                      placeholder={menuType === 2 ? "/system/example" : ""}
+                    />
+                  </Form.Item>
+                  <Form.Item name="component" label="组件">
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="icon" label="图标">
+                    <Input />
+                  </Form.Item>
+                  <Form.Item
+                    name="permission"
+                    label="权限标识"
+                    rules={[
+                      menuType === 3
+                        ? zodRule(
+                            z
+                              .string({ error: "按钮类型必须填写权限标识" })
+                              .trim()
+                              .min(1, "按钮类型必须填写权限标识")
+                              .refine(
+                                (v) => !/[\s\p{Cc}]/u.test(v),
+                                "权限标识不能包含空格或控制字符",
+                              ),
+                          )
+                        : zodRule(
+                            z
+                              .string()
+                              .trim()
+                              .refine(
+                                (v) => !v || !/[\s\p{Cc}]/u.test(v),
+                                "权限标识不能包含空格或控制字符",
+                              )
+                              .optional(),
+                          ),
+                    ]}
+                  >
+                    <Input placeholder={menuType === 3 ? "users:create" : ""} />
+                  </Form.Item>
+                </>
+              );
+            }}
+          </Form.Item>
+          <Form.Item
+            name="sort"
+            label="排序"
+            rules={[
+              zodRule(
+                z
+                  .number({ error: "请输入排序" })
+                  .int("排序必须为整数")
+                  .min(0, "排序不能小于 0"),
+              ),
+            ]}
+          >
+            <InputNumber min={0} precision={0} />
           </Form.Item>
           <Form.Item name="visible" label="显示" valuePropName="checked">
             <Switch />

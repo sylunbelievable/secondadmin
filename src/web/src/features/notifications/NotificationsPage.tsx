@@ -184,8 +184,20 @@ function Dispatch({ close }: { close: () => void }) {
       <Form.Item name="priority" label="优先级">
         <Select options={options(priorities)} />
       </Form.Item>
-      <Form.Item name="title" label="标题" rules={[requiredText]}>
-        <Input />
+      <Form.Item
+        name="title"
+        label="标题"
+        rules={[
+          zodRule(
+            z
+              .string()
+              .trim()
+              .min(1, "请填写标题")
+              .refine((v) => Array.from(v).length <= 200, "标题最多 200 字"),
+          ),
+        ]}
+      >
+        <Input maxLength={200} />
       </Form.Item>
       <Form.Item name="content" label="内容">
         <Input.TextArea />
@@ -195,7 +207,14 @@ function Dispatch({ close }: { close: () => void }) {
         label="截止时间"
         rules={
           category === "countdown_todo"
-            ? [zodRule(z.custom<Dayjs>((v) => !!v, "请选择截止时间"))]
+            ? [
+                zodRule(
+                  z.custom<Dayjs>((v) => !!v, "请选择截止时间"),
+                  {
+                    required: true,
+                  },
+                ),
+              ]
             : []
         }
       >
@@ -218,9 +237,10 @@ function Dispatch({ close }: { close: () => void }) {
             z
               .string()
               .optional()
+              .refine((v) => !v || internalPath(v), "请输入以 / 开头的站内路径")
               .refine(
-                (v) => !v || internalPath(v),
-                "请输入以 / 开头的站内路径",
+                (v) => !v || new TextEncoder().encode(v).length <= 512,
+                "处理地址最多 512 字节",
               ),
           ),
         ]}

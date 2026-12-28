@@ -61,6 +61,10 @@ function valueRule(
   row: SettingItem | null,
   { valueType, isSecret, clearValue }: Values,
 ) {
+  const mustFill = row?.isSecret
+    ? (!isSecret && !(valueType === "string" && clearValue)) ||
+      (isSecret && valueType !== row.valueType)
+    : valueType !== "string";
   return zodRule(
     z
       .string()
@@ -87,6 +91,7 @@ function valueRule(
                 : null;
         if (error) ctx.addIssue({ code: "custom", message: error });
       }),
+    { required: mustFill },
   );
 }
 function Editor({

@@ -3,15 +3,38 @@ import type { Rule } from "antd/es/form";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 
-/** 将同步或异步校验转换为表单规则，优先展示业务自定义提示。 */
-export function zodRule(schema: z.ZodType) {
+/** 将同步或异步校验转换为表单规则，优先展示业务自定义提示，并对必填项自动标记 required 以显示必填红星。 */
+export function zodRule(schema: z.ZodType, options?: { required?: boolean }) {
+  let required = options?.required;
+  if (required === undefined) {
+    try {
+      required = !schema.safeParse(undefined).success;
+    } catch {
+      required = false;
+    }
+  }
   return {
+    ...(required ? { required: true } : {}),
     async validator(_rule: unknown, value: unknown) {
       const result = await schema.safeParseAsync(value, {
         error: z.locales.zhCN().localeError,
       });
-      if (!result.success)
-        throw new Error(result.error.issues[0]?.message ?? "输入不正确");
+      if (!result.success) {
+        const issue = result.error.issues[0];
+        const empty =
+          value === undefined ||
+          value === null ||
+          (typeof value === "string" && value.trim() === "");
+        if (
+          required &&
+          empty &&
+          issue?.code === "invalid_type" &&
+          issue.message.startsWith("无效输入")
+        ) {
+          throw new Error("请填写此项");
+        }
+        throw new Error(issue?.message ?? "输入不正确");
+      }
     },
   } satisfies Rule;
 }

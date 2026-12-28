@@ -44,6 +44,8 @@ import { StatusView } from "@/components/status/StatusView";
 import { passwordRule } from "@/features/auth/password";
 import {
   Filters,
+  optionalEmailRule,
+  optionalPhoneRule,
   recordPath,
   requiredText,
   StatusField,
@@ -385,7 +387,30 @@ export function UsersPage() {
           onFinish={save.mutate}
           confirmLoading={save.isPending}
         >
-          <Form.Item label="用户名" name="username" rules={[requiredText]}>
+          <Form.Item
+            label="用户名"
+            name="username"
+            rules={
+              edit
+                ? [requiredText]
+                : [
+                    zodRule(
+                      z
+                        .string({ error: "请填写用户名" })
+                        .trim()
+                        .min(1, "请填写用户名")
+                        .refine(
+                          (v) => new TextEncoder().encode(v).length <= 128,
+                          "用户名最多 128 字节",
+                        )
+                        .refine(
+                          (v) => !/[\s\p{Cc}]/u.test(v),
+                          "用户名不能包含空格或控制字符",
+                        ),
+                    ),
+                  ]
+            }
+          >
             <Input disabled={!!edit} />
           </Form.Item>
           {!edit && (
@@ -396,14 +421,10 @@ export function UsersPage() {
           <Form.Item label="显示名称" name="displayName">
             <Input />
           </Form.Item>
-          <Form.Item
-            label="邮箱"
-            name="email"
-            rules={[zodRule(z.union([z.email(), z.literal("")]).optional())]}
-          >
+          <Form.Item label="邮箱" name="email" rules={[optionalEmailRule]}>
             <Input />
           </Form.Item>
-          <Form.Item label="电话" name="phone">
+          <Form.Item label="电话" name="phone" rules={[optionalPhoneRule]}>
             <Input />
           </Form.Item>
           <Form.Item name="deptId" label="所属部门">
