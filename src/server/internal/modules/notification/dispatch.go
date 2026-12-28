@@ -59,12 +59,12 @@ func recipients(tx *gorm.DB, in DispatchInput) ([]uint64, error) {
 		if in.IncludeSubDepts != nil && !*in.IncludeSubDepts {
 			q = q.Where("dept_id IN ?", depts)
 		} else {
-			// 按完整路径段匹配，避免部门 1 误选部门 11。
+			// 按完整 '/' 路径段匹配物化路径 ancestors，避免部门 10 误选部门 110。
 			parts := make([]string, len(depts))
 			for i, id := range depts {
 				parts[i] = strconv.FormatUint(id, 10)
 			}
-			sub := system.Table(tx, "sys_departments").Select("id").Where("(id IN ? OR string_to_array(ancestors, ',') && string_to_array(?, ','))", depts, strings.Join(parts, ","))
+			sub := system.Table(tx, "sys_departments").Select("id").Where("(id IN ? OR string_to_array(ancestors, '/') && string_to_array(?, '/'))", depts, strings.Join(parts, "/"))
 			q = q.Where("dept_id IN (?)", sub)
 		}
 	case "all_tenant":

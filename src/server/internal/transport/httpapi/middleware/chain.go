@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -122,8 +121,8 @@ func Recover(log *zap.Logger) httpapi.Middleware {
 func Timeout(d time.Duration) httpapi.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// 事件流由连接和服务生命周期控制，普通请求仍受超时保护。
-			if r.Method == http.MethodGet && (r.URL.Path == "/api/v1/notifications/stream" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")) {
+			// 仅对精确 SSE 事件流端点豁免请求超时，避免客户端伪造 Accept 头绕过普通接口超时保护。
+			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/notifications/stream" {
 				next.ServeHTTP(w, r)
 				return
 			}

@@ -84,7 +84,7 @@ func database(t *testing.T) (*db.DB, *sql.DB) {
 	if !limited {
 		t.Fatal("测试连接未启用租户隔离")
 	}
-	_, err = root.Exec(`INSERT INTO sys_departments(id,tenant_id,code,name,ancestors) VALUES(10,1,'a','A','0'),(11,1,'b','B','0,10'),(12,1,'c','C','0,110');
+	_, err = root.Exec(`INSERT INTO sys_departments(id,tenant_id,code,name,ancestors) VALUES(10,1,'a','A','0'),(11,1,'b','B','0/10'),(12,1,'c','C','0/110');
 INSERT INTO sys_users(id,tenant_id,username,password_hash,dept_id,status) VALUES(1,1,'a','x',10,1),(2,1,'b','x',11,1),(3,1,'c','x',12,1),(4,1,'d','x',10,2),(5,2,'e','x',NULL,1);
 INSERT INTO sys_roles(id,tenant_id,code,name) VALUES(1,1,'a','a'),(2,1,'b','b');
 INSERT INTO sys_user_roles(tenant_id,user_id,role_id) VALUES(1,1,1),(1,1,2),(1,2,2),(1,4,1)`)
