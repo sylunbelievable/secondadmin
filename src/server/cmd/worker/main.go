@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,11 +13,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/cron"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/file"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/metrics"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
@@ -74,6 +79,34 @@ func run() (result error) {
 	if err = client.EnsureTopology(initCtx); err != nil {
 		return err
 	}
+
+	// 初始化雪花主键生成器（多副本开启 Redis 租约，避免异步导出写 sys_files 时节点碰撞）
+	var ids *idgen.Generator
+	if cfg.ID.UseRedisLease {
+		if strings.TrimSpace(cfg.Redis.Addr) == "" {
+			return errors.New("redis.addr (REDIS_ADDR) is required when id.useRedisLease is true")
+		}
+		rdb := redis.NewClient(&redis.Options{
+			Addr:     cfg.Redis.Addr,
+			Password: cfg.Redis.Password,
+			DB:       cfg.Redis.Database,
+		})
+		defer func() { result = errors.Join(result, rdb.Close()) }()
+		if err = rdb.Ping(initCtx).Err(); err != nil {
+			return fmt.Errorf("ping redis: %w", err)
+		}
+		ids, err = idgen.NewWithRedisLease(initCtx, rdb, cfg.ID.LeaseTTL, log)
+	} else {
+		ids, err = idgen.NewStatic(cfg.ID.WorkerID)
+	}
+	if err != nil {
+		return fmt.Errorf("init idgen: %w", err)
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		result = errors.Join(result, ids.Close(closeCtx))
+	}()
 	finish()
 
 	addr := os.Getenv("WORKER_PROBE_ADDR")
@@ -81,7 +114,13 @@ func run() (result error) {
 		addr = ":8081"
 	}
 	var ready atomic.Bool
-	srv := &http.Server{Addr: addr, Handler: probes(&ready, database.PingPrimary, client.Ping, m), ReadHeaderTimeout: 5 * time.Second}
+	primaryReady := func(ctx context.Context) error {
+		if err := ids.Healthy(); err != nil {
+			return err
+		}
+		return database.PingPrimary(ctx)
+	}
+	srv := &http.Server{Addr: addr, Handler: probes(&ready, primaryReady, client.Ping, m), ReadHeaderTimeout: 5 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	primary := database.WithPrimary(ctx)
@@ -89,7 +128,7 @@ func run() (result error) {
 	relay.SetMetrics(m)
 	worker := queue.NewWorker(client, primary)
 
-	// 配置对象存储后注册文件异步 GC 消费者与过期 pending 定时清理协程。
+	// 配置对象存储后注册文件异步 GC 消费者
 	var storeProvider storage.Provider
 	if strings.TrimSpace(cfg.Storage.Bucket) != "" {
 		sp, spErr := storage.NewS3Provider(cfg.Storage)
@@ -101,21 +140,35 @@ func run() (result error) {
 			return fmt.Errorf("register file gc handler: %w", err)
 		}
 	}
-
-	remaining := 3
-	if storeProvider != nil {
-		remaining = 4
+	// 注册租户异步导出用户 CSV 处理器（未配置存储时将在消费阶段明确返回永久 503）
+	if err = job.RegisterExportUsersHandler(worker, database, ids, storeProvider, cfg.Storage); err != nil {
+		return fmt.Errorf("register export users handler: %w", err)
 	}
+
+	// 初始化极薄分布式 Cron 调度器：收编平台级过期文件扫表，并周期扫描租户定时计划写入 Outbox
+	cronCat := cron.DefaultCatalog()
+	if err = cronCat.RegisterPlatformHandler("file.sweep_pending", func(runCtx context.Context, _ json.RawMessage) error {
+		if storeProvider == nil {
+			log.Warn("未配置对象存储，跳过过期未完成上传文件清理")
+			return nil
+		}
+		n, sweepErr := file.SweepExpiredPending(runCtx, database, storeProvider, 100)
+		if sweepErr == nil && n > 0 {
+			log.Info("定时清理过期未完成上传记录完成", zap.Int("count", n))
+		}
+		return sweepErr
+	}); err != nil {
+		return fmt.Errorf("register platform cron handler: %w", err)
+	}
+	scheduler := cron.NewScheduler(database, cronCat, log, 5*time.Second)
+
+	remaining := 4
 	done := make(chan error, remaining)
 	ready.Store(true)
 	go func() { done <- srv.ListenAndServe() }()
 	go func() { done <- relay.Run(ctx) }()
 	go func() { done <- worker.Run(ctx) }()
-	if storeProvider != nil {
-		go func() {
-			done <- sweepLoop(ctx, database, storeProvider, log)
-		}()
-	}
+	go func() { done <- scheduler.Run(ctx) }()
 	select {
 	case result = <-done:
 		remaining--
@@ -135,24 +188,4 @@ func run() (result error) {
 		}
 	}
 	return result
-}
-
-// sweepLoop 周期扫描超时的 pending 上传记录并释放预占配额，直到上下文取消后立即退出。
-func sweepLoop(ctx context.Context, database *db.DB, provider storage.Provider, log *zap.Logger) error {
-	ticker := time.NewTicker(5 * time.Minute)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			sweepCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			if n, err := file.SweepExpiredPending(sweepCtx, database, provider, 100); err != nil && ctx.Err() == nil {
-				log.Warn("清理过期未完成上传记录失败", zap.Error(err))
-			} else if n > 0 {
-				log.Info("已清理过期未完成上传记录", zap.Int("count", n))
-			}
-			cancel()
-		}
-	}
 }

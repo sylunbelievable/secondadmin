@@ -144,12 +144,16 @@ jobs:
             ./internal/pkg/authz/... \
             ./internal/pkg/queue/... \
             ./internal/pkg/idgen/... \
+            ./internal/pkg/validate/... \
+            ./internal/pkg/lock/... \
+            ./internal/transport/httpapi/... \
             ./internal/modules/auth/... \
             ./internal/modules/tenant/... \
             ./internal/modules/user/... \
             ./internal/modules/role/system/... \
             ./internal/modules/file/... \
             ./internal/modules/job/... \
+            ./internal/modules/cron/... \
             ./cmd/cli/...
 
       - name: Cleanup ephemeral containers

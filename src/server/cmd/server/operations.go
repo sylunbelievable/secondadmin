@@ -5,10 +5,14 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+	"go.uber.org/zap"
+
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	apimod "github.com/sylunbelievable/secondadmin/server/internal/modules/api"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/cron"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/dictionary"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/file"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
@@ -49,6 +53,8 @@ type Echo struct {
 // appDeps 汇总路由装配所需的业务与基础设施依赖；在仅导出 OpenAPI 模式下可为空。
 type appDeps struct {
 	DB         *db.DB
+	Redis      redis.UniversalClient
+	Logger     *zap.Logger
 	IDs        *idgen.Generator
 	Auth       *auth.Service
 	Tenant     *tenant.Service
@@ -76,6 +82,46 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{tenantAuth, opAudit}
 		reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{tenantAuth, opAudit, auth.CasbinMiddleware(deps.Authorizer)}
 		reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{platformAuth}
+
+		// 按操作挂载 Redis 滑动窗口限流与 HTTP Idempotency-Key 幂等防重
+		if deps.Redis != nil {
+			rl := func(scope string, limit int, window time.Duration) httpapi.Middleware {
+				return middleware.RateLimit(middleware.RateLimitConfig{
+					Client:  deps.Redis,
+					Limit:   limit,
+					Window:  window,
+					KeyFunc: middleware.KeyByScope(scope, middleware.KeyByIP),
+					Logger:  deps.Logger,
+				})
+			}
+			reg.OperationMiddleware["authLogin"] = []httpapi.Middleware{rl("auth_login", 20, time.Minute)}
+			reg.OperationMiddleware["platformLogin"] = []httpapi.Middleware{rl("platform_login", 10, time.Minute)}
+			reg.OperationMiddleware["authRefresh"] = []httpapi.Middleware{rl("auth_refresh", 60, time.Minute)}
+			reg.OperationMiddleware["platformImpersonate"] = []httpapi.Middleware{rl("platform_impersonate", 10, time.Minute)}
+			reg.OperationMiddleware["userReset"] = []httpapi.Middleware{rl("user_reset", 20, time.Minute)}
+
+			lockTTL := max(30*time.Second, c.HTTP.RequestTimeout+5*time.Second)
+			idem := middleware.Idempotency(middleware.IdempotencyConfig{
+				Client:  deps.Redis,
+				TTL:     24 * time.Hour,
+				LockTTL: lockTTL,
+				Logger:  deps.Logger,
+			})
+			for _, opID := range []string{
+				"jobExportUsers",
+				"jobReplay",
+				"cronTenantCreate",
+				"cronTenantRunNow",
+				"platformCronCreate",
+				"platformCronRunNow",
+				"fileInitUpload",
+				"userCreate",
+				"roleCreate",
+				"createTenant",
+			} {
+				reg.OperationMiddleware[opID] = append(reg.OperationMiddleware[opID], idem)
+			}
+		}
 	}
 
 	// 系统基础契约端点
@@ -147,6 +193,9 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		return nil, err
 	}
 	if err := job.Register(reg, deps.DB); err != nil {
+		return nil, err
+	}
+	if err := cron.Register(reg, deps.DB, deps.IDs, nil); err != nil {
 		return nil, err
 	}
 	return reg, nil

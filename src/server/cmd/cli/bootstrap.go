@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/cron"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 )
@@ -113,6 +114,13 @@ var baselineAPIs = []seedAPI{
 	{"jobs.list", "job", "GET", "/api/v1/jobs", "查询异步任务列表"},
 	{"jobs.get", "job", "GET", "/api/v1/jobs/:id", "查询异步任务详情"},
 	{"jobs.replay", "job", "POST", "/api/v1/jobs/:id/replay", "授权重放失败或死信任务"},
+	{"jobs.export_users", "job", "POST", "/api/v1/jobs/exports/users", "发起用户 CSV 异步导出"},
+	{"cron.handlers", "cron", "GET", "/api/v1/cron-jobs/handlers", "查询可用定时任务类型"},
+	{"cron.list", "cron", "GET", "/api/v1/cron-jobs", "查询租户定时任务列表"},
+	{"cron.create", "cron", "POST", "/api/v1/cron-jobs", "创建租户定时任务"},
+	{"cron.update", "cron", "PATCH", "/api/v1/cron-jobs/:id", "更新租户定时任务"},
+	{"cron.delete", "cron", "DELETE", "/api/v1/cron-jobs/:id", "删除租户定时任务"},
+	{"cron.run", "cron", "POST", "/api/v1/cron-jobs/:id/run", "立即触发租户定时任务"},
 }
 
 var baselineMenus = []seedMenu{
@@ -123,7 +131,8 @@ var baselineMenus = []seedMenu{
 	{Code: "system.dictionaries", ParentCode: "system", Name: "数据字典", Path: "/system/dictionaries", Component: "dictionaries/index", Icon: "BookOutlined", Permission: "dictionaries:read", Type: 2, Sort: 13},
 	{Code: "system.files", ParentCode: "system", Name: "文件管理", Path: "/system/files", Component: "files/index", Icon: "FolderOpenOutlined", Permission: "files:read", Type: 2, Sort: 14},
 	{Code: "system.jobs", ParentCode: "system", Name: "异步任务", Path: "/system/jobs", Component: "jobs/index", Icon: "ScheduleOutlined", Permission: "jobs:read", Type: 2, Sort: 15},
-	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 16},
+	{Code: "system.cron", ParentCode: "system", Name: "定时任务", Path: "/system/cron", Component: "cron/index", Icon: "ClockCircleOutlined", Permission: "cron:read", Type: 2, Sort: 16},
+	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 17},
 }
 
 // bootstrap 以幂等事务初始化平台超管、默认租户、租户管理员角色及默认菜单/API 绑定。
@@ -169,6 +178,11 @@ ON CONFLICT (username) DO NOTHING`,
 			ids.Next(), opt.PlatformUser, string(platformHash),
 		).Error; err != nil {
 			return fmt.Errorf("seed platform admin: %w", err)
+		}
+
+		// 1.1 初始化默认平台级定时清理任务（幂等，保留已有配置）
+		if err := cron.EnsureDefaultPlatformCron(sysCtx, tx, ids.Next()); err != nil {
+			return fmt.Errorf("seed default platform cron: %w", err)
 		}
 
 		// 2. 初始化默认租户并获取其 ID

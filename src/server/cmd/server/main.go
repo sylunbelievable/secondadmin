@@ -233,6 +233,8 @@ func run() error {
 
 	reg, err := operations(cfg, appDeps{
 		DB:         database,
+		Redis:      rdb,
+		Logger:     log,
 		IDs:        ids,
 		Auth:       authSvc,
 		Tenant:     tenantSvc,

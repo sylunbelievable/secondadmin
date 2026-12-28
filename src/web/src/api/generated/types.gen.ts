@@ -5,6 +5,27 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type CronJobItem = {
+    code: string;
+    createdAt: string;
+    cronExpr: string;
+    enabled: boolean;
+    id: string;
+    kind: string;
+    lastError: string;
+    lastJobId: string | null;
+    lastRunAt: string | null;
+    lastStatus: string;
+    name: string;
+    nextRunAt: string;
+    payload: unknown;
+    scope: string;
+    tenantId: string | null;
+    timezone: string;
+    triggerNow: boolean;
+    updatedAt: string;
+};
+
 export type Echo = {
     id: string;
     message: string;
@@ -32,6 +53,15 @@ export type FileItem = {
     updatedAt: string;
 };
 
+export type HandlerSpec = {
+    defaultCron: string;
+    defaultPayload: unknown;
+    description: string;
+    kind: string;
+    name: string;
+    scope: string;
+};
+
 export type JobItem = {
     attempts: number;
     createdAt: string;
@@ -41,6 +71,7 @@ export type JobItem = {
     lastError: string;
     payload: unknown;
     replayOf: string | null;
+    result: unknown;
     status: string;
     streamSeq: number;
     tenantId: string;
@@ -63,6 +94,13 @@ export type PageAuditOperationLog = {
 
 export type PageAuditPlatformLog = {
     items: Array<PlatformLog>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
+export type PageCronCronJobItem = {
+    items: Array<CronJobItem>;
     page: number;
     pageSize: number;
     total: number;
@@ -793,6 +831,394 @@ export type AuthRefreshResponses = {
 };
 
 export type AuthRefreshResponse = AuthRefreshResponses[keyof AuthRefreshResponses];
+
+export type CronTenantListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        kind?: string;
+        keyword?: string;
+        enabled?: boolean | null;
+    };
+    url: '/api/v1/cron-jobs';
+};
+
+export type CronTenantListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantListError = CronTenantListErrors[keyof CronTenantListErrors];
+
+export type CronTenantListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageCronCronJobItem;
+        requestId: string;
+    };
+};
+
+export type CronTenantListResponse = CronTenantListResponses[keyof CronTenantListResponses];
+
+export type CronTenantCreateData = {
+    body: {
+        code: string;
+        cronExpr: string;
+        enabled?: boolean | null;
+        kind: string;
+        name: string;
+        payload?: unknown;
+        timezone?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/cron-jobs';
+};
+
+export type CronTenantCreateErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantCreateError = CronTenantCreateErrors[keyof CronTenantCreateErrors];
+
+export type CronTenantCreateResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type CronTenantCreateResponse = CronTenantCreateResponses[keyof CronTenantCreateResponses];
+
+export type CronTenantHandlersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/cron-jobs/handlers';
+};
+
+export type CronTenantHandlersErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantHandlersError = CronTenantHandlersErrors[keyof CronTenantHandlersErrors];
+
+export type CronTenantHandlersResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Array<HandlerSpec>;
+        requestId: string;
+    };
+};
+
+export type CronTenantHandlersResponse = CronTenantHandlersResponses[keyof CronTenantHandlersResponses];
+
+export type CronTenantRemoveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/cron-jobs/{id}';
+};
+
+export type CronTenantRemoveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantRemoveError = CronTenantRemoveErrors[keyof CronTenantRemoveErrors];
+
+export type CronTenantRemoveResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type CronTenantRemoveResponse = CronTenantRemoveResponses[keyof CronTenantRemoveResponses];
+
+export type CronTenantPatchData = {
+    body: {
+        cronExpr?: string | null;
+        enabled?: boolean | null;
+        name?: string | null;
+        payload?: unknown;
+        timezone?: string | null;
+    };
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/cron-jobs/{id}';
+};
+
+export type CronTenantPatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantPatchError = CronTenantPatchErrors[keyof CronTenantPatchErrors];
+
+export type CronTenantPatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type CronTenantPatchResponse = CronTenantPatchResponses[keyof CronTenantPatchResponses];
+
+export type CronTenantRunNowData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/cron-jobs/{id}/run';
+};
+
+export type CronTenantRunNowErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type CronTenantRunNowError = CronTenantRunNowErrors[keyof CronTenantRunNowErrors];
+
+export type CronTenantRunNowResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type CronTenantRunNowResponse = CronTenantRunNowResponses[keyof CronTenantRunNowResponses];
 
 export type DictionaryListData = {
     body?: never;
@@ -1759,6 +2185,70 @@ export type JobListResponses = {
 
 export type JobListResponse = JobListResponses[keyof JobListResponses];
 
+export type JobExportUsersData = {
+    body: {
+        keyword?: string;
+        status?: number;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/jobs/exports/users';
+};
+
+export type JobExportUsersErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type JobExportUsersError = JobExportUsersErrors[keyof JobExportUsersErrors];
+
+export type JobExportUsersResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: JobItem;
+        requestId: string;
+    };
+};
+
+export type JobExportUsersResponse = JobExportUsersResponses[keyof JobExportUsersResponses];
+
 export type JobGetData = {
     body?: never;
     path: {
@@ -2517,6 +3007,394 @@ export type PlatformMeResponses = {
 };
 
 export type PlatformMeResponse = PlatformMeResponses[keyof PlatformMeResponses];
+
+export type PlatformCronListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        kind?: string;
+        keyword?: string;
+        enabled?: boolean | null;
+    };
+    url: '/api/v1/platform/cron-jobs';
+};
+
+export type PlatformCronListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronListError = PlatformCronListErrors[keyof PlatformCronListErrors];
+
+export type PlatformCronListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageCronCronJobItem;
+        requestId: string;
+    };
+};
+
+export type PlatformCronListResponse = PlatformCronListResponses[keyof PlatformCronListResponses];
+
+export type PlatformCronCreateData = {
+    body: {
+        code: string;
+        cronExpr: string;
+        enabled?: boolean | null;
+        kind: string;
+        name: string;
+        payload?: unknown;
+        timezone?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/cron-jobs';
+};
+
+export type PlatformCronCreateErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronCreateError = PlatformCronCreateErrors[keyof PlatformCronCreateErrors];
+
+export type PlatformCronCreateResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type PlatformCronCreateResponse = PlatformCronCreateResponses[keyof PlatformCronCreateResponses];
+
+export type PlatformCronHandlersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/cron-jobs/handlers';
+};
+
+export type PlatformCronHandlersErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronHandlersError = PlatformCronHandlersErrors[keyof PlatformCronHandlersErrors];
+
+export type PlatformCronHandlersResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Array<HandlerSpec>;
+        requestId: string;
+    };
+};
+
+export type PlatformCronHandlersResponse = PlatformCronHandlersResponses[keyof PlatformCronHandlersResponses];
+
+export type PlatformCronRemoveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/platform/cron-jobs/{id}';
+};
+
+export type PlatformCronRemoveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronRemoveError = PlatformCronRemoveErrors[keyof PlatformCronRemoveErrors];
+
+export type PlatformCronRemoveResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type PlatformCronRemoveResponse = PlatformCronRemoveResponses[keyof PlatformCronRemoveResponses];
+
+export type PlatformCronPatchData = {
+    body: {
+        cronExpr?: string | null;
+        enabled?: boolean | null;
+        name?: string | null;
+        payload?: unknown;
+        timezone?: string | null;
+    };
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/platform/cron-jobs/{id}';
+};
+
+export type PlatformCronPatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronPatchError = PlatformCronPatchErrors[keyof PlatformCronPatchErrors];
+
+export type PlatformCronPatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type PlatformCronPatchResponse = PlatformCronPatchResponses[keyof PlatformCronPatchResponses];
+
+export type PlatformCronRunNowData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/platform/cron-jobs/{id}/run';
+};
+
+export type PlatformCronRunNowErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformCronRunNowError = PlatformCronRunNowErrors[keyof PlatformCronRunNowErrors];
+
+export type PlatformCronRunNowResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: CronJobItem;
+        requestId: string;
+    };
+};
+
+export type PlatformCronRunNowResponse = PlatformCronRunNowResponses[keyof PlatformCronRunNowResponses];
 
 export type PlatformImpersonateData = {
     body: {
