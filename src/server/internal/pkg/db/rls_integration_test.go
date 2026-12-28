@@ -30,13 +30,13 @@ func TestTenantRLS(t *testing.T) {
 	admin := stdlib.OpenDB(*cc)
 	defer admin.Close()
 
-	// 每次回退一个版本，检查六份迁移均可独立撤销与重放。
-	for i, cmd := range []string{"up", "down", "down", "down", "down", "down", "down", "up"} {
+	// 每次回退一个版本，检查七份迁移均可独立撤销与重放。
+	for i, cmd := range []string{"up", "down", "down", "down", "down", "down", "down", "down", "up"} {
 		if err := Migrate(ctx, dsn, cmd); err != nil {
 			t.Fatal(cmd, err)
 		}
 		var version int
-		if err := admin.QueryRowContext(ctx, "SELECT max(version_id) FROM goose_db_version").Scan(&version); err != nil || version != []int{6, 5, 4, 3, 2, 1, 0, 6}[i] {
+		if err := admin.QueryRowContext(ctx, "SELECT max(version_id) FROM goose_db_version").Scan(&version); err != nil || version != []int{7, 6, 5, 4, 3, 2, 1, 0, 7}[i] {
 			t.Fatal(cmd, version, err)
 		}
 		t.Log(cmd, version)
@@ -54,7 +54,7 @@ func TestTenantRLS(t *testing.T) {
 		}
 		tables[name] = struct{}{}
 	}
-	if rows.Err() != nil || !maps.Equal(tables, TenantTableNames()) || len(tables) != 14 {
+	if rows.Err() != nil || !maps.Equal(tables, TenantTableNames()) || len(tables) != 15 {
 		t.Fatal(tables, rows.Err())
 	}
 
