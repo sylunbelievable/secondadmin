@@ -14,7 +14,7 @@ func TenantTableNames() map[string]struct{} {
 		"sys_role_menus": {}, "sys_role_apis": {},
 		"sys_dictionaries": {}, "sys_dictionary_items": {},
 		"sys_login_logs": {}, "sys_operation_logs": {},
-		"sys_files": {}, "sys_async_jobs": {},
+		"sys_files": {}, "sys_async_jobs": {}, "sys_cron_jobs": {},
 	}
 }
 
@@ -37,4 +37,9 @@ func (d *DB) transaction(ctx context.Context, root *gorm.DB, fn func(*gorm.DB) e
 		}
 		return fn(tx)
 	}, opts)
+}
+
+// SetTxPlatformScopeRLS 仅在当前事务内授权访问平台任务，连接归还时自动失效。
+func SetTxPlatformScopeRLS(ctx context.Context, tx *gorm.DB) error {
+	return tx.WithContext(ctx).Exec("SELECT set_config('app.platform_scope', 'on', true)").Error
 }

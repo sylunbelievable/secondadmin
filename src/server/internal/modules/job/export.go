@@ -1,0 +1,191 @@
+package job
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
+)
+
+// JobKindExportUsersCSV 是用户报表的业务类型。
+const JobKindExportUsersCSV = "export.users_csv"
+
+// 队列只接受单段主题名。
+const exportSubject = "export_users_csv"
+
+// ExportUsersPayload 包含筛选条件和经认证的发起人，定时任务可省略发起人。
+type ExportUsersPayload struct {
+	Keyword     string `json:"keyword"`
+	Status      int    `json:"status"`
+	RequestedBy uint64 `json:"requestedBy,string"`
+}
+
+// ExportUsersResult 供任务详情展示文件与导出规模。
+type ExportUsersResult struct {
+	FileID    uint64 `json:"fileId,string"`
+	FileName  string `json:"fileName"`
+	RowCount  int    `json:"rowCount"`
+	SizeBytes int64  `json:"sizeBytes"`
+}
+
+type exportInput struct {
+	Keyword string `json:"keyword,omitempty"`
+	Status  int    `json:"status,omitempty"`
+}
+
+func (s service) exportUsers(ctx context.Context, in exportInput) (out JobItem, err error) {
+	p, ok := auth.PrincipalFromContext(ctx)
+	tid, _ := db.TenantFromContext(ctx)
+	if !ok || p.IsPlatformAdmin || p.UserID == 0 || p.TenantID != tid {
+		return out, apperr.Unauthorized("缺少有效用户")
+	}
+	if in.Status < 0 || in.Status > 2 {
+		return out, system.Invalid("用户状态无效")
+	}
+	err = s.Tenant(ctx, func(tx *gorm.DB, tid uint64) error {
+		var e error
+		out, e = EnqueueJob(tx.Statement.Context, tx, tid, JobKindExportUsersCSV, uuid.NewString(), ExportUsersPayload{Keyword: strings.TrimSpace(in.Keyword), Status: in.Status, RequestedBy: p.UserID})
+		return e
+	})
+	return
+}
+
+// 防止表格软件把用户输入解释成公式。
+func safeCell(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r\n", rune(v[0])) {
+		return "'" + v
+	}
+	return v
+}
+
+type exportUser struct {
+	ID                                  uint64
+	Username, DisplayName, Email, Phone string
+	Status                              int
+	CreatedAt                           time.Time
+}
+
+func usersCSV(users []exportUser) ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteString("\xef\xbb\xbf")
+	w := csv.NewWriter(&b)
+	if err := w.Write([]string{"ID", "用户名", "显示名称", "邮箱", "电话", "状态", "创建时间"}); err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		if err := w.Write([]string{strconv.FormatUint(u.ID, 10), safeCell(u.Username), safeCell(u.DisplayName), safeCell(u.Email), safeCell(u.Phone), strconv.Itoa(u.Status), u.CreatedAt.UTC().Format(time.RFC3339)}); err != nil {
+			return nil, err
+		}
+	}
+	w.Flush()
+	return b.Bytes(), w.Error()
+}
+
+// RegisterExportUsersHandler 注册租户用户导出任务，上传期间不持有数据库行锁。
+func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator, provider storage.Provider, cfg config.Storage) error {
+	return queue.Register(w, exportSubject, func(ctx context.Context, m queue.JobMeta, p ExportUsersPayload) error {
+		if provider == nil {
+			return queue.PermanentError(apperr.ServiceUnavailable("对象存储未配置", nil))
+		}
+		tid, ok := db.TenantFromContext(ctx)
+		if !ok || tid != m.TenantID || m.JobID == uuid.Nil || p.Status < 0 || p.Status > 2 {
+			return queue.PermanentError(system.Invalid("导出任务参数无效"))
+		}
+		ctx = db.WithSystemBypass(ctx, "")
+		var users []exportUser
+		owner := p.RequestedBy
+		err := d.WithReadTx(ctx, func(tx *gorm.DB) error {
+			if owner == 0 {
+				if err := system.Table(tx, "sys_users").Select("id").Where("status=1").Order("id").Take(&owner).Error; err != nil {
+					return err
+				}
+			}
+			q := system.Table(tx, "sys_users").Select("id,username,display_name,email,phone,status,created_at")
+			if p.Status != 0 {
+				q = q.Where("status=?", p.Status)
+			}
+			if p.Keyword != "" {
+				like := "%" + p.Keyword + "%"
+				q = q.Where("(username ILIKE ? OR display_name ILIKE ? OR email ILIKE ? OR phone ILIKE ?)", like, like, like, like)
+			}
+			return q.Order("id ASC").Limit(50000).Find(&users).Error
+		})
+		if err != nil {
+			return err
+		}
+		data, err := usersCSV(users)
+		if err != nil {
+			return err
+		}
+		size := int64(len(data))
+		if cfg.MaxFileSizeBytes > 0 && size > cfg.MaxFileSizeBytes {
+			return queue.PermanentError(system.Invalid("报表超过文件大小限制"))
+		}
+		id, err := ids.NextID()
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		result := ExportUsersResult{FileID: id, FileName: "users-" + now.Format("20060102-150405") + ".csv", RowCount: len(users), SizeBytes: size}
+		key := fmt.Sprintf("tenants/%d/exports/%s/%s.csv", tid, now.Format("2006/01"), uuid.NewString())
+		sum := fmt.Sprintf("%x", sha256.Sum256(data))
+		meta, err := provider.Put(ctx, key, bytes.NewReader(data), storage.Meta{Size: size, ContentType: "text/csv", ChecksumSHA256: sum})
+		if err != nil {
+			return err
+		}
+		// 先去重再占用配额，文件、任务结果与收件箱一起提交。
+		var consumed bool
+		err = d.WithTx(ctx, func(tx *gorm.DB) error {
+			fresh, e := queue.TryConsumeInbox(ctx, tx, JobKindExportUsersCSV, m.JobID, &tid)
+			if e != nil || !fresh {
+				return e
+			}
+			consumed = true
+			if e = reserveQuota(tx, tid, size); e != nil {
+				return e
+			}
+			if e = tx.Exec(`INSERT INTO sys_files(id,tenant_id,owner_id,status,mime_type,provider,bucket,object_key,original_name,expected_size,actual_size,checksum_sha256,etag,version_id)
+ VALUES(?,?,?,'ready','text/csv',?,?,?,?,?,?,?,?,?)`, id, tid, owner, provider.Name(), provider.Bucket(), key, result.FileName, size, size, sum, meta.ETag, meta.VersionID).Error; e != nil {
+				return e
+			}
+			return setResult(tx, tid, m.JobID, result)
+		})
+		if err != nil || !consumed {
+			// 仅清理本次随机键，任务取消后仍给补偿删除独立的超时。
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return errors.Join(err, provider.Delete(cleanup, storage.Ref{Bucket: provider.Bucket(), Key: key, VersionID: meta.VersionID}))
+		}
+		return nil
+	})
+}
+
+// 与普通文件上传共用租户行锁，串行检查并增加存储用量。
+func reserveQuota(tx *gorm.DB, tid uint64, size int64) error {
+	var used, limit int64
+	if err := tx.Raw(`SELECT GREATEST(0,(quota->>'usedStorageBytes')::bigint),COALESCE((quota->>'maxStorageBytes')::bigint,0)
+ FROM sys_tenants WHERE id=? FOR UPDATE`, tid).Row().Scan(&used, &limit); err != nil {
+		return err
+	}
+	if limit > 0 && size > limit-used {
+		return queue.PermanentError(system.Invalid("租户存储配额不足"))
+	}
+	return system.Changed(tx.Exec(`UPDATE sys_tenants SET quota=jsonb_set(quota,'{usedStorageBytes}',to_jsonb(?::bigint+?::bigint)),updated_at=now() WHERE id=?`, used, size, tid))
+}

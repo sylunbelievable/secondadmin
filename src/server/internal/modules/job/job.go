@@ -28,6 +28,7 @@ type JobItem struct {
 	IdemKey   string          `json:"idemKey"`
 	Status    string          `json:"status"`
 	Payload   json.RawMessage `json:"payload" gorm:"type:jsonb"`
+	Result    json.RawMessage `json:"result" gorm:"type:jsonb"`
 	Attempts  int             `json:"attempts"`
 	StreamSeq int64           `json:"streamSeq"`
 	LastError string          `json:"lastError"`
@@ -53,6 +54,7 @@ const table = "sys_async_jobs"
 func Register(r *httpapi.Registry, d *db.DB) error {
 	s := service{system.Store{DB: d}}
 	return errors.Join(
+		httpapi.Handle(r, httpapi.Operation{ID: "jobExportUsers", Method: "POST", Path: "/api/v1/jobs/exports/users", Access: httpapi.AccessTenantAdmin, Tags: []string{"job"}}, s.exportUsers),
 		httpapi.Handle(r, httpapi.Operation{ID: "jobList", Method: "GET", Path: "/api/v1/jobs", Access: httpapi.AccessTenantAdmin, Tags: []string{"job"}}, s.list),
 		httpapi.Handle(r, httpapi.Operation{ID: "jobGet", Method: "GET", Path: "/api/v1/jobs/{id}", Access: httpapi.AccessTenantAdmin, Tags: []string{"job"}}, s.get),
 		httpapi.Handle(r, httpapi.Operation{ID: "jobReplay", Method: "POST", Path: "/api/v1/jobs/{id}/replay", Access: httpapi.AccessTenantAdmin, Tags: []string{"job"}}, s.replay),
@@ -154,7 +156,15 @@ func enqueue(ctx context.Context, tx *gorm.DB, tid uint64, kind, base string, pa
 	} else if tenant != tid {
 		return JobItem{}, db.ErrTenantMismatch
 	}
-	if kind == "" || strings.ContainsAny(kind, ".*>/\\ \t\r\n") || strings.TrimSpace(base) == "" || strings.ContainsAny(base, "\r\n") {
+	// 队列的持久消费者名称只允许单段，保留业务类型并防止别名冲突。
+	subjectKind := kind
+	if kind == exportSubject {
+		return JobItem{}, system.Invalid("任务类型为队列保留名称")
+	}
+	if kind == JobKindExportUsersCSV {
+		subjectKind = exportSubject
+	}
+	if kind == "" || strings.ContainsAny(subjectKind, ".*>/\\ \t\r\n") || strings.TrimSpace(base) == "" || strings.ContainsAny(base, "\r\n") {
 		return JobItem{}, system.Invalid("任务类型或幂等键无效")
 	}
 	// 每次执行分配新任务编号，重放后缀仅用于满足表内唯一约束，消费者始终收到原业务幂等键。
@@ -172,9 +182,28 @@ func enqueue(ctx context.Context, tx *gorm.DB, tid uint64, kind, base string, pa
 		return JobItem{}, err
 	}
 	// 新消息编号独立于任务编号，发件箱与任务使用同一事务，提交后才能投递。
-	_, err = queue.WriteOutbox(ctx, tx, queue.Envelope{ID: uuid.New(), TenantID: &tid, Subject: "jobs.ready." + kind, Payload: payload, Headers: headers})
+	_, err = queue.WriteOutbox(ctx, tx, queue.Envelope{ID: uuid.New(), TenantID: &tid, Subject: "jobs.ready." + subjectKind, Payload: payload, Headers: headers})
 	if err != nil {
 		return JobItem{}, err
 	}
 	return item, nil
+}
+
+// SetResult 将结果写入指定租户的任务，拒绝覆盖其他租户的上下文。
+func SetResult(ctx context.Context, d *db.DB, tenantID uint64, jobID uuid.UUID, result any) error {
+	if tid, ok := db.TenantFromContext(ctx); ok && tid != tenantID {
+		return db.ErrTenantMismatch
+	}
+	return (system.Store{DB: d}).Tenant(db.WithTenant(ctx, tenantID), func(tx *gorm.DB, tid uint64) error {
+		return setResult(tx, tid, jobID, result)
+	})
+}
+
+// 与文件登记和收件箱共用调用方事务。
+func setResult(tx *gorm.DB, tid uint64, id uuid.UUID, result any) error {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return system.Changed(tx.Exec("UPDATE sys_async_jobs SET result=?::jsonb,updated_at=now() WHERE tenant_id=? AND id=?", string(data), tid, id))
 }
