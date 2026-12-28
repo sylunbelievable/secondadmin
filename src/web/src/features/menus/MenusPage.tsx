@@ -1,3 +1,8 @@
+import {
+  ControlOutlined,
+  FolderOutlined,
+  MenuOutlined,
+} from "@ant-design/icons";
 import { useQuery } from "@tanstack/react-query";
 import {
   Button,
@@ -11,8 +16,10 @@ import {
   Spin,
   Switch,
   Table,
+  Tag,
   TreeSelect,
 } from "antd";
+import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import {
   type MenuCreateData,
@@ -32,11 +39,19 @@ import {
 } from "@/features/dashboard/catalog";
 import { type MenuNode, menuTree } from "./tree";
 
-const types = [
-  { label: "目录", value: 1 },
-  { label: "菜单", value: 2 },
-  { label: "按钮", value: 3 },
-];
+// 菜单类型选项与 Tag 语义色、图标映射，配合文字与图标区分层级类型。
+const menuTypeMeta: Record<
+  number,
+  { label: string; color: string; icon: ReactNode }
+> = {
+  1: { label: "目录", color: "blue", icon: <FolderOutlined /> },
+  2: { label: "菜单", color: "green", icon: <MenuOutlined /> },
+  3: { label: "按钮", color: "orange", icon: <ControlOutlined /> },
+};
+const types = Object.entries(menuTypeMeta).map(([value, meta]) => ({
+  label: meta.label,
+  value: Number(value),
+}));
 /** 平台菜单目录，编辑时禁止选择自身或后代。 */
 export function MenusPage() {
   const [edit, setEdit] = useState<MenuNode | null>();
@@ -96,8 +111,16 @@ export function MenusPage() {
             { title: "编码", dataIndex: "code" },
             {
               title: "类型",
-              render: (_, m) =>
-                types.find((t) => t.value === m.type)?.label ?? m.type,
+              render: (_, m) => {
+                const meta = menuTypeMeta[m.type];
+                return meta ? (
+                  <Tag icon={meta.icon} color={meta.color}>
+                    {meta.label}
+                  </Tag>
+                ) : (
+                  <Tag>{m.type}</Tag>
+                );
+              },
             },
             { title: "路径", dataIndex: "path" },
             { title: "排序", dataIndex: "sort" },
