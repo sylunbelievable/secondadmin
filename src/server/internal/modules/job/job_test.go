@@ -3,23 +3,31 @@ package job
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 )
 
@@ -114,7 +122,7 @@ func database(t *testing.T) (*db.DB, *sql.DB) {
 	root, err := sql.Open("pgx", u.String())
 	check(t, err)
 	t.Cleanup(func() { root.Close() })
-	_, err = root.Exec("GRANT USAGE ON SCHEMA public TO " + role + "; GRANT SELECT,INSERT,UPDATE ON sys_async_jobs,sys_outbox_events TO " + role + "; INSERT INTO sys_tenants(id,code,name) VALUES(1,'a','A'),(2,'b','B'),(3,'c','C')")
+	_, err = root.Exec("GRANT USAGE ON SCHEMA public TO " + role + "; GRANT SELECT,INSERT,UPDATE ON sys_async_jobs,sys_outbox_events,sys_users,sys_files,sys_tenants,sys_inbox_events TO " + role + "; INSERT INTO sys_tenants(id,code,name) VALUES(1,'a','A'),(2,'b','B'),(3,'c','C')")
 	check(t, err)
 	q.Set("role", role)
 	u.RawQuery = q.Encode()
@@ -224,6 +232,18 @@ func TestJobsPostgres(t *testing.T) {
 				}
 			}
 			testEnqueue(t, ctx, d, root, tid)
+			jobID := uuid.MustParse(ids["succeeded"])
+			if err := SetResult(ctx, d, 3, jobID, struct{}{}); !errors.Is(err, db.ErrTenantMismatch) {
+				t.Fatal("未拒绝租户不匹配", err)
+			}
+			check(t, SetResult(ctx, d, tid, jobID, map[string]int{"count": 42}))
+			var completed JobItem
+			request(t, h, tid, "/"+jobID.String(), 200, &completed)
+			var result map[string]int
+			check(t, json.Unmarshal(completed.Result, &result))
+			if result["count"] != 42 {
+				t.Fatal("未返回任务结果")
+			}
 		})
 	}
 }
@@ -257,5 +277,187 @@ func testEnqueue(t *testing.T, ctx context.Context, d *db.DB, root *sql.DB, tid 
 	check(t, root.QueryRow("SELECT (SELECT count(*) FROM sys_async_jobs WHERE idem_key='atomic')+(SELECT count(*) FROM sys_outbox_events WHERE headers->>'X-Idem-Key'='atomic')").Scan(&count))
 	if count != 0 {
 		t.Fatal("任务或发件箱未回滚")
+	}
+}
+
+// TestSafeCell 验证公式前缀转义，普通文本保持原样。
+func TestSafeCell(t *testing.T) {
+	for _, v := range []string{"=1", "+1", "-1", "@函数", "\t1", "\r1", "\n1"} {
+		if safeCell(v) != "'"+v {
+			t.Fatal(v)
+		}
+	}
+	if safeCell("名称") != "名称" || safeCell("") != "" {
+		t.Fatal("普通文本被修改")
+	}
+}
+
+type trackedStorage struct {
+	storage.Provider
+	removed chan storage.Ref
+}
+
+func (p trackedStorage) Delete(ctx context.Context, ref storage.Ref) error {
+	if err := p.Provider.Delete(ctx, ref); err != nil {
+		return err
+	}
+	p.removed <- ref
+	return nil
+}
+
+// TestExportUsers 验证真实消息投递、文件写入与提交后丢失确认时的重复消费。
+func TestExportUsers(t *testing.T) {
+	addr, endpoint := os.Getenv("TEST_FILE_NATS"), os.Getenv("TEST_FILE_ENDPOINT")
+	if addr == "" || endpoint == "" {
+		t.Skip("需要独立的 TEST_FILE_NATS 和 TEST_FILE_ENDPOINT")
+	}
+	d, root := database(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cfg := config.Storage{Endpoint: endpoint, Region: "us-east-1", Bucket: "job-export", UsePathStyle: true, AccessKey: "minioadmin", SecretKey: "minioadmin"}
+	provider, err := storage.NewS3Provider(cfg)
+	check(t, err)
+	check(t, provider.EnsureBucket(ctx))
+	tracked := trackedStorage{provider, make(chan storage.Ref, 10)}
+	ids, err := idgen.NewStatic(125)
+	check(t, err)
+	defer ids.Close(ctx)
+	n := config.NATS{URL: addr, StreamReplicas: 1, StreamMaxAge: time.Hour, AckWait: 5 * time.Second, MaxDeliver: 3, OutboxBatchSize: 64, OutboxPollInterval: 25 * time.Millisecond, OutboxLeaseTTL: 5 * time.Second}
+	client, err := queue.Connect(ctx, n, nil)
+	check(t, err)
+	check(t, client.EnsureTopology(ctx))
+	w := queue.NewWorker(client, d.WithPrimary(ctx))
+	check(t, RegisterExportUsersHandler(w, d, ids, tracked, cfg))
+	relay := queue.NewOutboxRelay(d.WithPrimary(ctx), client, n, nil)
+	done := make(chan error, 2)
+	go func() { done <- w.Run(ctx) }()
+	go func() { done <- relay.Run(ctx) }()
+	defer func() { cancel(); check(t, errors.Join(<-done, <-done, client.Drain())) }()
+	_, err = root.Exec(`INSERT INTO sys_users(id,tenant_id,username,display_name,password_hash,phone,status)
+ VALUES(1,1,'=one','@测试','x','+100',1),(2,2,'=two','@测试','x','+100',1),(3,1,'other','','x','',1),(4,1,'=off','测试','x','',2)`)
+	check(t, err)
+	for i, engine := range []string{"gin", "iris14"} {
+		t.Run(engine, func(t *testing.T) {
+			tid := uint64(i + 1)
+			h := handler(t, d, engine)
+			req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, auth.Principal{UserID: tid, TenantID: tid}), "POST", "/api/v1/jobs/exports/users", strings.NewReader(`{"keyword":"测试","status":1}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatal(rec.Code, rec.Body)
+			}
+			var response struct{ Data JobItem }
+			check(t, json.Unmarshal(rec.Body.Bytes(), &response))
+			item := response.Data
+			var payload ExportUsersPayload
+			check(t, json.Unmarshal(item.Payload, &payload))
+			if item.Kind != JobKindExportUsersCSV || payload.RequestedBy != tid {
+				t.Fatal(item)
+			}
+			await := func() ExportUsersResult {
+				t.Helper()
+				var status string
+				var raw []byte
+				for until := time.Now().Add(10 * time.Second); time.Now().Before(until); time.Sleep(25 * time.Millisecond) {
+					check(t, root.QueryRow("SELECT status,result FROM sys_async_jobs WHERE id=$1", item.ID).Scan(&status, &raw))
+					if status == "succeeded" {
+						var result ExportUsersResult
+						check(t, json.Unmarshal(raw, &result))
+						return result
+					}
+					if status == "dead_letter" {
+						break
+					}
+				}
+				t.Fatalf("导出未成功 %s %s", status, raw)
+				return ExportUsersResult{}
+			}
+			result := await()
+			if result.RowCount != 1 || result.FileID == 0 {
+				t.Fatal(result)
+			}
+			var key, sum string
+			check(t, root.QueryRow(`SELECT object_key,checksum_sha256 FROM sys_files WHERE id=$1 AND tenant_id=$2 AND owner_id=$2 AND status='ready' AND mime_type='text/csv' AND actual_size=$3`, result.FileID, tid, result.SizeBytes).Scan(&key, &sum))
+			ref := storage.Ref{Bucket: provider.Bucket(), Key: key}
+			defer provider.Delete(ctx, ref)
+			body, err := provider.Get(ctx, ref)
+			check(t, err)
+			data, err := io.ReadAll(body)
+			check(t, err)
+			check(t, body.Close())
+			if !strings.HasPrefix(string(data), "\xef\xbb\xbfID,用户名,显示名称,邮箱,电话,状态,创建时间\n") || !strings.Contains(string(data), []string{"'=one", "'=two"}[i]+",'@测试,,'+100,1,") || fmt.Sprintf("%x", sha256.Sum256(data)) != sum || int64(len(data)) != result.SizeBytes {
+				t.Fatal(string(data))
+			}
+			// 模拟业务提交后、队列写入成功状态前崩溃，强制再次运行处理器。
+			_, err = root.Exec("UPDATE sys_async_jobs SET status='running' WHERE id=$1", item.ID)
+			check(t, err)
+			check(t, client.Publish(ctx, queue.Envelope{Subject: "jobs.ready." + exportSubject, TenantID: &tid, Headers: map[string]string{queue.HeaderJobID: item.ID, queue.HeaderIdemKey: item.IdemKey}, Payload: item.Payload}))
+			if await() != result {
+				t.Fatal("重复投递覆盖结果")
+			}
+			select {
+			case removed := <-tracked.removed:
+				if removed.Key == key {
+					t.Fatal("删除了已登记文件")
+				}
+				if _, err := provider.Head(ctx, removed); !errors.Is(err, storage.ErrNotFound) {
+					t.Fatal("重复对象未清理", err)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("未执行重复投递补偿")
+			}
+			var ok bool
+			check(t, root.QueryRow(`SELECT (quota->>'usedStorageBytes')::bigint=$1 AND (SELECT count(*) FROM sys_files WHERE tenant_id=$2)=1 AND (SELECT count(*) FROM sys_inbox_events WHERE tenant_id=$2)=1 FROM sys_tenants WHERE id=$2`, result.SizeBytes, tid).Scan(&ok))
+			if !ok {
+				t.Fatal("重复扣费或文件重复")
+			}
+		})
+	}
+	// 定时任务没有发起人，忽略已停用用户并选取编号最小的活跃用户。
+	_, err = root.Exec(`INSERT INTO sys_users(id,tenant_id,username,password_hash,status) VALUES(5,3,'停用','x',2),(6,3,'活跃','x',1),(7,3,'其他','x',1)`)
+	check(t, err)
+	scheduled := func(want string) string {
+		t.Helper()
+		var item JobItem
+		check(t, d.WithTx(db.WithTenant(ctx, 3), func(tx *gorm.DB) error {
+			var e error
+			item, e = EnqueueJob(tx.Statement.Context, tx, 3, JobKindExportUsersCSV, uuid.NewString(), json.RawMessage("{}"))
+			return e
+		}))
+		for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(25 * time.Millisecond) {
+			var status string
+			check(t, root.QueryRow("SELECT status FROM sys_async_jobs WHERE id=$1", item.ID).Scan(&status))
+			if status == want {
+				return item.ID
+			}
+			if status == "succeeded" || status == "dead_letter" {
+				t.Fatalf("预期 %s，实际 %s", want, status)
+			}
+		}
+		t.Fatal("等待任务超时")
+		return ""
+	}
+	scheduled("succeeded")
+	var key string
+	check(t, root.QueryRow("SELECT object_key FROM sys_files WHERE tenant_id=3 AND owner_id=6").Scan(&key))
+	defer provider.Delete(ctx, storage.Ref{Bucket: provider.Bucket(), Key: key})
+	_, err = root.Exec(`UPDATE sys_tenants SET quota=jsonb_set(quota,'{maxStorageBytes}','1') WHERE id=3`)
+	check(t, err)
+	failed := scheduled("dead_letter")
+	select {
+	case ref := <-tracked.removed:
+		if _, err := provider.Head(ctx, ref); !errors.Is(err, storage.ErrNotFound) {
+			t.Fatal("超额对象未清理", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("超额未补偿")
+	}
+	var rolledBack bool
+	check(t, root.QueryRow(`SELECT NOT EXISTS(SELECT 1 FROM sys_inbox_events WHERE event_id=$1)
+ AND (SELECT count(*) FROM sys_files WHERE tenant_id=3)=1
+ AND (quota->>'usedStorageBytes')::bigint=(SELECT actual_size FROM sys_files WHERE tenant_id=3) FROM sys_tenants WHERE id=3`, failed).Scan(&rolledBack))
+	if !rolledBack {
+		t.Fatal("超额事务未回滚")
 	}
 }
