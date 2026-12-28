@@ -1,9 +1,9 @@
 import {
+  BellOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   MoonOutlined,
   SunOutlined,
-  UserOutlined,
 } from "@ant-design/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -38,6 +38,13 @@ import {
 } from "@/api/generated";
 import { menuOptions } from "@/api/session";
 import {
+  internalPath,
+  NotificationDrawer,
+  PollContext,
+  summaryOptions,
+} from "@/features/notifications/NotificationDrawer";
+import { notificationStream, type StreamMode } from "@/lib/notificationStream";
+import {
   isSessionInvalidated,
   publishSessionChange,
   resetWorkspaceSession,
@@ -45,6 +52,7 @@ import {
 } from "@/store/appStore";
 import { useThemeStore } from "@/store/themeStore";
 import { PermissionContext } from "../pro/Permission";
+import { UserAvatar } from "../pro/UserAvatar";
 import { StatusView } from "../status/StatusView";
 import styles from "./AdminLayout.module.css";
 
@@ -60,6 +68,8 @@ function navigation(platform: boolean, tree: (MenuRecord | null)[] = []) {
   const titles = new Map([
     ["/", "工作台"],
     ["/profile", "个人中心"],
+    ["/notifications", "消息中心"],
+    ["/system/departments", "部门管理"],
   ]);
   function build(
     nodes: (MenuRecord | null)[],
@@ -173,7 +183,63 @@ export function AdminLayout({
     [platform, menus.data],
   );
   const title = titles.get(path) ?? "当前页面";
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [streamMode, setStreamMode] = useState<StreamMode>("polling");
+  const sessionId = identity.principal.sessionId;
+  const impersonating = !!info || identity.principal.isImpersonation;
+  useEffect(() => {
+    if (platform) return;
+    let disconnected = false;
+    const stream = notificationStream({
+      sessionId,
+      impersonating,
+      onModeChange: (mode) => {
+        setStreamMode(mode);
+        // 事件流不重放断线期间的消息，恢复后主动补查。
+        if (mode === "stream" && disconnected)
+          void qc.invalidateQueries({ queryKey: ["notifications"] });
+        disconnected = mode === "polling";
+      },
+      onEvent: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
+      onUrgentEvent: (event) => {
+        const key = event.notificationId ?? event.title;
+        notification[event.priority === "urgent" ? "error" : "warning"]({
+          key,
+          title: event.title || "紧急提醒",
+          actions: (
+            <Button
+              onClick={() => {
+                notification.destroy(key);
+                void navigate({
+                  href: internalPath(event.actionUrl)
+                    ? event.actionUrl
+                    : "/notifications",
+                });
+              }}
+            >
+              去查看
+            </Button>
+          ),
+        });
+      },
+    });
+    return () => stream.stop();
+  }, [sessionId, impersonating, platform, qc, notification, navigate]);
+  const interval = streamMode === "polling" ? 15000 : false;
+  const summaryQuery = useQuery({
+    ...summaryOptions,
+    enabled: !platform,
+    refetchInterval: interval,
+  });
+  const summary = platform ? undefined : summaryQuery.data;
+  const urgent = summary ? summary.urgentCount + summary.overdueCount : 0;
+  const tooltip = summary
+    ? `未读 ${summary.unreadCount} · 待办 ${summary.pendingTodoCount} · 紧急/逾期 ${urgent}`
+    : summaryQuery.error
+      ? "消息刷新失败"
+      : "消息中心";
+
   const setTheme = useThemeStore((s) => s.setMode);
   const dark = useThemeStore((s) => s.resolvedTheme() === "dark");
   const logout = useMutation({
@@ -252,22 +318,51 @@ export function AdminLayout({
               icon={dark ? <SunOutlined /> : <MoonOutlined />}
               onClick={() => setTheme(dark ? "light" : "dark")}
             />
+            {!platform && (
+              <Button
+                type="text"
+                aria-label="打开消息中心"
+                title={tooltip}
+                danger={urgent > 0}
+                icon={<BellOutlined />}
+                onClick={() => setNotificationsOpen(true)}
+              />
+            )}
             <Dropdown
+              trigger={["click"]}
               menu={{
                 items: [
+                  ...(!platform
+                    ? [{ key: "notifications", label: "消息中心" }]
+                    : []),
                   { key: "profile", label: "个人中心" },
                   { key: "logout", label: "退出登录", danger: true },
                 ],
                 onClick: ({ key }) =>
                   key === "logout"
                     ? logout.mutate()
-                    : void navigate({ href: "/profile" }),
+                    : key === "notifications"
+                      ? setNotificationsOpen(true)
+                      : void navigate({ href: "/profile" }),
               }}
             >
               <Button
                 type="text"
                 loading={logout.isPending}
-                icon={<UserOutlined />}
+                title={platform ? "账户菜单" : tooltip}
+                aria-label="账户菜单"
+                icon={
+                  <UserAvatar
+                    avatar={identity.avatar}
+                    avatarUrl={identity.avatarUrl}
+                    fallbackName={
+                      identity.displayName || identity.principal.username
+                    }
+                    badgeCount={summary?.badgeCount}
+                    badgeStatus={urgent ? "error" : undefined}
+                    badgeTitle={tooltip}
+                  />
+                }
               >
                 <Typography.Text ellipsis className={styles.username}>
                   {identity.displayName || identity.principal.username}
@@ -309,7 +404,14 @@ export function AdminLayout({
                 <StatusView kind="server-error" onRetry={reset} />
               )}
             >
-              <Outlet />
+              <PollContext.Provider value={interval}>
+                <Outlet />
+                {!platform && notificationsOpen && (
+                  <NotificationDrawer
+                    close={() => setNotificationsOpen(false)}
+                  />
+                )}
+              </PollContext.Provider>
             </ErrorBoundary>
           </PermissionContext.Provider>
         </Layout.Content>

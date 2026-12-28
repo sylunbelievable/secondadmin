@@ -1,14 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import {
   Button,
+  Card,
   Form,
+  Grid,
   Input,
   Popconfirm,
   Select,
   Skeleton,
   Space,
+  Spin,
+  Splitter,
+  Switch,
   Tooltip,
+  Tree,
+  TreeSelect,
 } from "antd";
 import { useState } from "react";
 import { z } from "zod";
@@ -29,6 +36,7 @@ import {
 import { identityOptions } from "@/api/session";
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
+import { UserAvatar } from "@/components/pro/UserAvatar";
 import { StatusView } from "@/components/status/StatusView";
 import { passwordRule } from "@/features/auth/password";
 import {
@@ -39,6 +47,11 @@ import {
   statusColumn,
   useSave,
 } from "@/features/dashboard/catalog";
+import {
+  departments,
+  departmentTree,
+} from "@/features/departments/DepartmentsPage";
+import { sdkId } from "@/features/logs/ops";
 import { zodRule } from "@/lib/zodRule";
 import { useAppStore } from "@/store/appStore";
 
@@ -107,7 +120,14 @@ function RolePicker({ user, close }: { user: UserRecord; close: () => void }) {
 export function UsersPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
-  const change = (next: typeof search) => void navigate({ search: next });
+  const change = (next: Partial<typeof search>) =>
+    void navigate({ search: { ...search, ...next } });
+  const small = Grid.useBreakpoint().md === false;
+  const qc = useQueryClient();
+  const refresh = () =>
+    void qc.invalidateQueries({ queryKey: ["departments"] });
+  const depts = useQuery(departments);
+  const tree = departmentTree(depts.data ?? []);
   const [edit, setEdit] = useState<UserRecord | null>();
   const [target, setTarget] = useState<UserRecord>();
   const [roles, setRoles] = useState<UserRecord>();
@@ -119,11 +139,21 @@ export function UsersPage() {
   const list = useQuery({
     queryKey: ["users", search],
     queryFn: async ({ signal }) =>
-      (await userList({ query: search, signal, throwOnError: true })).data.data,
+      (
+        await userList({
+          query: {
+            ...search,
+            deptId: search.deptId ? sdkId(search.deptId) : undefined,
+          },
+          signal,
+          throwOnError: true,
+        })
+      ).data.data,
   });
   const save = useSave(
     "users",
     async ({
+      deptId,
       displayName,
       email,
       phone,
@@ -131,7 +161,13 @@ export function UsersPage() {
       username,
       password,
     }: UserCreateData["body"]) => {
-      const fields = { displayName, email, phone, status };
+      const fields = {
+        deptId: deptId || "",
+        displayName,
+        email,
+        phone,
+        status,
+      };
       return edit
         ? userPatch({
             path: recordPath(edit.id),
@@ -143,10 +179,15 @@ export function UsersPage() {
             throwOnError: true,
           });
     },
-    () => setEdit(undefined),
+    () => {
+      setEdit(undefined);
+      refresh();
+    },
   );
-  const remove = useSave("users", (id: string) =>
-    userRemove({ path: recordPath(id), throwOnError: true }),
+  const remove = useSave(
+    "users",
+    (id: string) => userRemove({ path: recordPath(id), throwOnError: true }),
+    refresh,
   );
   const reset = useSave(
     "users",
@@ -162,57 +203,127 @@ export function UsersPage() {
   );
   return (
     <>
-      <DataTableCard<UserRecord>
-        title="用户管理"
-        rowKey="id"
-        toolbar={
-          <Filters
-            search={search}
-            change={change}
-            create={() => setEdit(null)}
-          />
-        }
-        search={search}
-        onSearchChange={change}
-        total={list.data?.total ?? 0}
-        dataSource={list.data?.items}
-        loading={list.isPending}
-        isRefetching={list.isRefetching}
-        error={list.error}
-        onRetry={() => void list.refetch()}
-        columns={[
-          { title: "用户名", dataIndex: "username" },
-          { title: "用户 ID", dataIndex: "id" },
-          { title: "显示名称", dataIndex: "displayName" },
-          { title: "邮箱", dataIndex: "email" },
-          { title: "电话", dataIndex: "phone" },
-          statusColumn,
-          {
-            title: "操作",
-            render: (_, user) => (
+      <Splitter
+        orientation={small ? "vertical" : "horizontal"}
+        style={{ height: "auto" }}
+      >
+        <Splitter.Panel defaultSize={small ? 180 : 240} min={150} collapsible>
+          <Card
+            title="部门"
+            size="small"
+            extra={
               <Space>
-                <Button onClick={() => setEdit(user)}>编辑</Button>
-                <Button onClick={() => setRoles(user)}>分配角色</Button>
-                <Tooltip title={proxy ? "代理期间不能重置密码" : undefined}>
-                  <span>
-                    <Button disabled={proxy} onClick={() => setTarget(user)}>
-                      重置密码
-                    </Button>
-                  </span>
-                </Tooltip>
-                <Popconfirm
-                  title={`删除用户 ${user.username}？`}
-                  onConfirm={() => remove.mutate(user.id)}
-                >
-                  <Button danger disabled={remove.isPending}>
-                    删除
-                  </Button>
-                </Popconfirm>
+                含子部门
+                <Switch
+                  aria-label="含子部门"
+                  checked={search.includeSubDepts}
+                  onChange={(includeSubDepts) =>
+                    change({ includeSubDepts, page: 1 })
+                  }
+                />
               </Space>
-            ),
-          },
-        ]}
-      />
+            }
+          >
+            {depts.error ? (
+              <StatusView
+                kind="server-error"
+                onRetry={() => void depts.refetch()}
+              />
+            ) : (
+              <Spin spinning={depts.isFetching}>
+                {depts.data && (
+                  <Tree
+                    defaultExpandAll
+                    selectedKeys={[search.deptId ?? "all"]}
+                    treeData={[
+                      { key: "all", title: "全部部门", children: tree },
+                    ]}
+                    onSelect={(keys) =>
+                      change({
+                        deptId:
+                          keys.length && keys[0] !== "all"
+                            ? String(keys[0])
+                            : undefined,
+                        page: 1,
+                      })
+                    }
+                  />
+                )}
+              </Spin>
+            )}
+          </Card>
+        </Splitter.Panel>
+        <Splitter.Panel>
+          <DataTableCard<UserRecord>
+            title="用户管理"
+            rowKey="id"
+            toolbar={
+              <Filters
+                search={search}
+                change={change}
+                create={() => setEdit(null)}
+              />
+            }
+            search={search}
+            onSearchChange={change}
+            total={list.data?.total ?? 0}
+            dataSource={list.data?.items}
+            loading={list.isPending}
+            isRefetching={list.isRefetching}
+            error={list.error}
+            onRetry={() => void list.refetch()}
+            columns={[
+              {
+                title: "用户名",
+                render: (_, u) => (
+                  <Space>
+                    <UserAvatar
+                      avatar={u.avatar}
+                      avatarUrl={u.avatarUrl}
+                      fallbackName={u.displayName || u.username}
+                      size="small"
+                    />
+                    {u.username}
+                  </Space>
+                ),
+              },
+              { title: "所属部门", dataIndex: "deptName" },
+              { title: "用户 ID", dataIndex: "id" },
+              { title: "显示名称", dataIndex: "displayName" },
+              { title: "邮箱", dataIndex: "email" },
+              { title: "电话", dataIndex: "phone" },
+              statusColumn,
+              {
+                title: "操作",
+                render: (_, user) => (
+                  <Space>
+                    <Button onClick={() => setEdit(user)}>编辑</Button>
+                    <Button onClick={() => setRoles(user)}>分配角色</Button>
+                    <Tooltip title={proxy ? "代理期间不能重置密码" : undefined}>
+                      <span>
+                        <Button
+                          disabled={proxy}
+                          onClick={() => setTarget(user)}
+                        >
+                          重置密码
+                        </Button>
+                      </span>
+                    </Tooltip>
+                    <Popconfirm
+                      title={`删除用户 ${user.username}？`}
+                      onConfirm={() => remove.mutate(user.id)}
+                    >
+                      <Button danger disabled={remove.isPending}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </Splitter.Panel>
+      </Splitter>
       {roles && <RolePicker user={roles} close={() => setRoles(undefined)} />}
       {target && !proxy && (
         <FormModal<UserResetData["body"]>
@@ -256,6 +367,9 @@ export function UsersPage() {
           </Form.Item>
           <Form.Item label="电话" name="phone">
             <Input />
+          </Form.Item>
+          <Form.Item name="deptId" label="所属部门">
+            <TreeSelect allowClear treeData={tree} loading={depts.isFetching} />
           </Form.Item>
           <StatusField />
         </FormModal>

@@ -14,11 +14,13 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as R403RouteImport } from './routes/403'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
+import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppSystemUsersRouteImport } from './routes/_app/system/users'
 import { Route as AppSystemRolesRouteImport } from './routes/_app/system/roles'
 import { Route as AppSystemJobsRouteImport } from './routes/_app/system/jobs'
 import { Route as AppSystemFilesRouteImport } from './routes/_app/system/files'
 import { Route as AppSystemDictionariesRouteImport } from './routes/_app/system/dictionaries'
+import { Route as AppSystemDepartmentsRouteImport } from './routes/_app/system/departments'
 import { Route as AppSystemCronRouteImport } from './routes/_app/system/cron'
 import { Route as AppSystemAuditRouteImport } from './routes/_app/system/audit'
 import { Route as AppPlatformTenantsRouteImport } from './routes/_app/platform/tenants'
@@ -51,6 +53,11 @@ const AppProfileRoute = AppProfileRouteImport.update({
   path: '/profile',
   getParentRoute: () => AppRoute,
 } as any)
+const AppNotificationsRoute = AppNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSystemUsersRoute = AppSystemUsersRouteImport.update({
   id: '/system/users',
   path: '/system/users',
@@ -74,6 +81,11 @@ const AppSystemFilesRoute = AppSystemFilesRouteImport.update({
 const AppSystemDictionariesRoute = AppSystemDictionariesRouteImport.update({
   id: '/system/dictionaries',
   path: '/system/dictionaries',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSystemDepartmentsRoute = AppSystemDepartmentsRouteImport.update({
+  id: '/system/departments',
+  path: '/system/departments',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSystemCronRoute = AppSystemCronRouteImport.update({
@@ -116,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/403': typeof R403Route
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
+  '/notifications': typeof AppNotificationsRoute
   '/profile': typeof AppProfileRoute
   '/platform/apis': typeof AppPlatformApisRoute
   '/platform/audit': typeof AppPlatformAuditRoute
@@ -124,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/platform/tenants': typeof AppPlatformTenantsRoute
   '/system/audit': typeof AppSystemAuditRoute
   '/system/cron': typeof AppSystemCronRoute
+  '/system/departments': typeof AppSystemDepartmentsRoute
   '/system/dictionaries': typeof AppSystemDictionariesRoute
   '/system/files': typeof AppSystemFilesRoute
   '/system/jobs': typeof AppSystemJobsRoute
@@ -133,6 +147,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/403': typeof R403Route
   '/login': typeof LoginRoute
+  '/notifications': typeof AppNotificationsRoute
   '/profile': typeof AppProfileRoute
   '/': typeof AppIndexRoute
   '/platform/apis': typeof AppPlatformApisRoute
@@ -142,6 +157,7 @@ export interface FileRoutesByTo {
   '/platform/tenants': typeof AppPlatformTenantsRoute
   '/system/audit': typeof AppSystemAuditRoute
   '/system/cron': typeof AppSystemCronRoute
+  '/system/departments': typeof AppSystemDepartmentsRoute
   '/system/dictionaries': typeof AppSystemDictionariesRoute
   '/system/files': typeof AppSystemFilesRoute
   '/system/jobs': typeof AppSystemJobsRoute
@@ -153,6 +169,7 @@ export interface FileRoutesById {
   '/403': typeof R403Route
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
+  '/_app/notifications': typeof AppNotificationsRoute
   '/_app/profile': typeof AppProfileRoute
   '/_app/': typeof AppIndexRoute
   '/_app/platform/apis': typeof AppPlatformApisRoute
@@ -162,6 +179,7 @@ export interface FileRoutesById {
   '/_app/platform/tenants': typeof AppPlatformTenantsRoute
   '/_app/system/audit': typeof AppSystemAuditRoute
   '/_app/system/cron': typeof AppSystemCronRoute
+  '/_app/system/departments': typeof AppSystemDepartmentsRoute
   '/_app/system/dictionaries': typeof AppSystemDictionariesRoute
   '/_app/system/files': typeof AppSystemFilesRoute
   '/_app/system/jobs': typeof AppSystemJobsRoute
@@ -174,6 +192,7 @@ export interface FileRouteTypes {
     | '/403'
     | '/'
     | '/login'
+    | '/notifications'
     | '/profile'
     | '/platform/apis'
     | '/platform/audit'
@@ -182,6 +201,7 @@ export interface FileRouteTypes {
     | '/platform/tenants'
     | '/system/audit'
     | '/system/cron'
+    | '/system/departments'
     | '/system/dictionaries'
     | '/system/files'
     | '/system/jobs'
@@ -191,6 +211,7 @@ export interface FileRouteTypes {
   to:
     | '/403'
     | '/login'
+    | '/notifications'
     | '/profile'
     | '/'
     | '/platform/apis'
@@ -200,6 +221,7 @@ export interface FileRouteTypes {
     | '/platform/tenants'
     | '/system/audit'
     | '/system/cron'
+    | '/system/departments'
     | '/system/dictionaries'
     | '/system/files'
     | '/system/jobs'
@@ -210,6 +232,7 @@ export interface FileRouteTypes {
     | '/403'
     | '/_app'
     | '/login'
+    | '/_app/notifications'
     | '/_app/profile'
     | '/_app/'
     | '/_app/platform/apis'
@@ -219,6 +242,7 @@ export interface FileRouteTypes {
     | '/_app/platform/tenants'
     | '/_app/system/audit'
     | '/_app/system/cron'
+    | '/_app/system/departments'
     | '/_app/system/dictionaries'
     | '/_app/system/files'
     | '/_app/system/jobs'
@@ -269,6 +293,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProfileRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/notifications': {
+      id: '/_app/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AppNotificationsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/system/users': {
       id: '/_app/system/users'
       path: '/system/users'
@@ -302,6 +333,13 @@ declare module '@tanstack/react-router' {
       path: '/system/dictionaries'
       fullPath: '/system/dictionaries'
       preLoaderRoute: typeof AppSystemDictionariesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/system/departments': {
+      id: '/_app/system/departments'
+      path: '/system/departments'
+      fullPath: '/system/departments'
+      preLoaderRoute: typeof AppSystemDepartmentsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/system/cron': {
@@ -357,6 +395,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppRouteChildren {
+  AppNotificationsRoute: typeof AppNotificationsRoute
   AppProfileRoute: typeof AppProfileRoute
   AppIndexRoute: typeof AppIndexRoute
   AppPlatformApisRoute: typeof AppPlatformApisRoute
@@ -366,6 +405,7 @@ interface AppRouteChildren {
   AppPlatformTenantsRoute: typeof AppPlatformTenantsRoute
   AppSystemAuditRoute: typeof AppSystemAuditRoute
   AppSystemCronRoute: typeof AppSystemCronRoute
+  AppSystemDepartmentsRoute: typeof AppSystemDepartmentsRoute
   AppSystemDictionariesRoute: typeof AppSystemDictionariesRoute
   AppSystemFilesRoute: typeof AppSystemFilesRoute
   AppSystemJobsRoute: typeof AppSystemJobsRoute
@@ -374,6 +414,7 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppNotificationsRoute: AppNotificationsRoute,
   AppProfileRoute: AppProfileRoute,
   AppIndexRoute: AppIndexRoute,
   AppPlatformApisRoute: AppPlatformApisRoute,
@@ -383,6 +424,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPlatformTenantsRoute: AppPlatformTenantsRoute,
   AppSystemAuditRoute: AppSystemAuditRoute,
   AppSystemCronRoute: AppSystemCronRoute,
+  AppSystemDepartmentsRoute: AppSystemDepartmentsRoute,
   AppSystemDictionariesRoute: AppSystemDictionariesRoute,
   AppSystemFilesRoute: AppSystemFilesRoute,
   AppSystemJobsRoute: AppSystemJobsRoute,
