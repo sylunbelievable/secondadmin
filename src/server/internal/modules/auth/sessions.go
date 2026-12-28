@@ -103,21 +103,36 @@ func (s *Service) userSessions(ctx context.Context, p Principal, uid uint64, kw 
 	return items, err
 }
 
-// backfillLegacyTenantSessions 在升级后分批有界回填仅存于旧 SET 索引中的存活会话，确保升级后存量会话立即可见。
+// backfillLegacyTenantSessions 在升级后分批有界回填仅存于旧 SET 索引中的存活会话，
+// 通过持久化租户级 SSCAN 游标确保超大规模存量集合在多次有界扫描后收敛到全量覆盖。
 func (s *Service) backfillLegacyTenantSessions(ctx context.Context, tid uint64) error {
 	k := keys(Principal{TenantID: tid, UserID: 0})
 	setKey, zsetKey := k[2], k[3]
+	cursorKey := setKey + ":backfill_cursor"
 	pipe := s.rdb.Pipeline()
 	scardCmd := pipe.SCard(ctx, setKey)
 	zcardCmd := pipe.ZCard(ctx, zsetKey)
-	if _, err := pipe.Exec(ctx); err != nil {
+	cursorCmd := pipe.Get(ctx, cursorKey)
+	_, _ = pipe.Exec(ctx)
+	if err := scardCmd.Err(); err != nil {
+		return err
+	}
+	if err := zcardCmd.Err(); err != nil {
 		return err
 	}
 	if scardCmd.Val() <= zcardCmd.Val() {
+		if cursorCmd.Err() == nil {
+			_ = s.rdb.Del(ctx, cursorKey).Err()
+		}
 		return nil
 	}
-	ttl := time.Duration(s.indexTTL()) * time.Second
 	var scanCursor uint64
+	if raw, err := cursorCmd.Result(); err == nil && raw != "" {
+		if parsed, parseErr := strconv.ParseUint(raw, 10, 64); parseErr == nil {
+			scanCursor = parsed
+		}
+	}
+	ttl := time.Duration(s.indexTTL()) * time.Second
 	scanned := 0
 	for scanned < maxSessionScanWindow {
 		members, next, err := s.rdb.SScan(ctx, setKey, scanCursor, "", 256).Result()
@@ -188,7 +203,13 @@ func (s *Service) backfillLegacyTenantSessions(ctx context.Context, tid uint64) 
 		}
 		scanCursor = next
 		if scanCursor == 0 {
+			_ = s.rdb.Del(ctx, cursorKey).Err()
 			break
+		}
+	}
+	if scanCursor != 0 {
+		if err := s.rdb.Set(ctx, cursorKey, strconv.FormatUint(scanCursor, 10), 15*time.Minute).Err(); err != nil {
+			return err
 		}
 	}
 	return nil

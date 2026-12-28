@@ -210,7 +210,7 @@ for _,member in ipairs(redis.call('SMEMBERS',KEYS[1])) do
  local uid,sid=string.match(member,'^(%d+):(.+)$')
  redis.call('DEL',ARGV[1]..'sess:'..sid,ARGV[1]..'user:'..uid..':sessions')
 end
-return redis.call('DEL',KEYS[1],KEYS[2])`)
+return redis.call('DEL',KEYS[1],KEYS[2],KEYS[3])`)
 
 // RevokeTenantSessions 按租户索引清除全部普通和代理会话。
 func (s *Service) RevokeTenantSessions(ctx context.Context, tid uint64) error {
@@ -218,5 +218,5 @@ func (s *Service) RevokeTenantSessions(ctx context.Context, tid uint64) error {
 		return apperr.BadRequest("", "tenant required")
 	}
 	base, _ := namespace(tid)
-	return revokeTenantScript.Run(ctx, s.rdb, []string{base + "sessions", base + "sessions:by_seen"}, base).Err()
+	return revokeTenantScript.Run(ctx, s.rdb, []string{base + "sessions", base + "sessions:by_seen", base + "sessions:backfill_cursor"}, base).Err()
 }
