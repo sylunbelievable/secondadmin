@@ -126,20 +126,57 @@ var baselineAPIs = []seedAPI{
 	{"departments.update", "department", "PATCH", "/api/v1/departments/:id", "更新部门"},
 	{"departments.delete", "department", "DELETE", "/api/v1/departments/:id", "删除部门"},
 	{"notifications.dispatch", "notification", "POST", "/api/v1/notifications/dispatch", "派发通知与倒计时待办"},
+	{"users.unlock", "user", "POST", "/api/v1/users/:id/unlock", "解除用户登录锁定"},
+	{"sessions.list", "session", "GET", "/api/v1/sessions", "查询租户在线会话"},
+	{"sessions.kick", "session", "DELETE", "/api/v1/sessions/:userId/:sessionId", "强制踢出在线会话"},
+	{"settings.list", "setting", "GET", "/api/v1/settings", "查询租户系统参数"},
+	{"settings.create", "setting", "POST", "/api/v1/settings", "创建租户系统参数"},
+	{"settings.update", "setting", "PATCH", "/api/v1/settings/:id", "更新租户系统参数"},
+	{"settings.delete", "setting", "DELETE", "/api/v1/settings/:id", "删除租户系统参数"},
 }
 
 var baselineMenus = []seedMenu{
-	{Code: "dashboard", Name: "工作台", Path: "/dashboard", Component: "dashboard/index", Icon: "DashboardOutlined", Type: 2, Sort: 1},
 	{Code: "system", Name: "系统管理", Path: "/system", Icon: "SettingOutlined", Type: 1, Sort: 10},
 	{Code: "system.departments", ParentCode: "system", Name: "部门管理", Path: "/system/departments", Component: "departments/index", Icon: "ApartmentOutlined", Permission: "departments:read", Type: 2, Sort: 10},
+	{Code: "system.departments.create", ParentCode: "system.departments", Name: "新建部门", Permission: "departments:create", Type: 3, Sort: 1},
+	{Code: "system.departments.update", ParentCode: "system.departments", Name: "编辑部门", Permission: "departments:update", Type: 3, Sort: 2},
+	{Code: "system.departments.delete", ParentCode: "system.departments", Name: "删除部门", Permission: "departments:delete", Type: 3, Sort: 3},
 	{Code: "system.users", ParentCode: "system", Name: "用户管理", Path: "/system/users", Component: "users/index", Icon: "UserOutlined", Permission: "users:read", Type: 2, Sort: 11},
+	{Code: "system.users.create", ParentCode: "system.users", Name: "新建用户", Permission: "users:create", Type: 3, Sort: 1},
+	{Code: "system.users.update", ParentCode: "system.users", Name: "编辑用户", Permission: "users:update", Type: 3, Sort: 2},
+	{Code: "system.users.delete", ParentCode: "system.users", Name: "删除用户", Permission: "users:delete", Type: 3, Sort: 3},
+	{Code: "system.users.reset_password", ParentCode: "system.users", Name: "重置密码", Permission: "users:reset_password", Type: 3, Sort: 4},
+	{Code: "system.users.unlock", ParentCode: "system.users", Name: "解除锁定", Permission: "users:unlock", Type: 3, Sort: 5},
+	{Code: "system.users.roles", ParentCode: "system.users", Name: "分配角色", Permission: "users:roles", Type: 3, Sort: 6},
 	{Code: "system.roles", ParentCode: "system", Name: "角色权限", Path: "/system/roles", Component: "roles/index", Icon: "SafetyOutlined", Permission: "roles:read", Type: 2, Sort: 12},
+	{Code: "system.roles.create", ParentCode: "system.roles", Name: "新建角色", Permission: "roles:create", Type: 3, Sort: 1},
+	{Code: "system.roles.update", ParentCode: "system.roles", Name: "编辑角色", Permission: "roles:update", Type: 3, Sort: 2},
+	{Code: "system.roles.delete", ParentCode: "system.roles", Name: "删除角色", Permission: "roles:delete", Type: 3, Sort: 3},
+	{Code: "system.roles.assign", ParentCode: "system.roles", Name: "菜单与接口授权", Permission: "roles:assign", Type: 3, Sort: 4},
 	{Code: "system.dictionaries", ParentCode: "system", Name: "数据字典", Path: "/system/dictionaries", Component: "dictionaries/index", Icon: "BookOutlined", Permission: "dictionaries:read", Type: 2, Sort: 13},
+	{Code: "system.dictionaries.create", ParentCode: "system.dictionaries", Name: "新建字典", Permission: "dictionaries:create", Type: 3, Sort: 1},
+	{Code: "system.dictionaries.update", ParentCode: "system.dictionaries", Name: "编辑字典", Permission: "dictionaries:update", Type: 3, Sort: 2},
+	{Code: "system.dictionaries.delete", ParentCode: "system.dictionaries", Name: "删除字典", Permission: "dictionaries:delete", Type: 3, Sort: 3},
 	{Code: "system.files", ParentCode: "system", Name: "文件管理", Path: "/system/files", Component: "files/index", Icon: "FolderOpenOutlined", Permission: "files:read", Type: 2, Sort: 14},
+	{Code: "system.files.upload", ParentCode: "system.files", Name: "上传文件", Permission: "files:upload", Type: 3, Sort: 1},
+	{Code: "system.files.delete", ParentCode: "system.files", Name: "删除文件", Permission: "files:delete", Type: 3, Sort: 2},
 	{Code: "system.jobs", ParentCode: "system", Name: "异步任务", Path: "/system/jobs", Component: "jobs/index", Icon: "ScheduleOutlined", Permission: "jobs:read", Type: 2, Sort: 15},
+	{Code: "system.jobs.export", ParentCode: "system.jobs", Name: "导出用户 CSV", Permission: "jobs:export", Type: 3, Sort: 1},
+	{Code: "system.jobs.replay", ParentCode: "system.jobs", Name: "重放任务", Permission: "jobs:replay", Type: 3, Sort: 2},
 	{Code: "system.cron", ParentCode: "system", Name: "定时任务", Path: "/system/cron", Component: "cron/index", Icon: "ClockCircleOutlined", Permission: "cron:read", Type: 2, Sort: 16},
+	{Code: "system.cron.create", ParentCode: "system.cron", Name: "新建定时任务", Permission: "cron:create", Type: 3, Sort: 1},
+	{Code: "system.cron.update", ParentCode: "system.cron", Name: "编辑定时任务", Permission: "cron:update", Type: 3, Sort: 2},
+	{Code: "system.cron.delete", ParentCode: "system.cron", Name: "删除定时任务", Permission: "cron:delete", Type: 3, Sort: 3},
+	{Code: "system.cron.run", ParentCode: "system.cron", Name: "立即触发任务", Permission: "cron:run", Type: 3, Sort: 4},
 	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 17},
-	{Code: "notifications", Name: "消息中心", Path: "/notifications", Component: "notifications/index", Icon: "BellOutlined", Permission: "notifications:read", Type: 2, Sort: 18},
+	{Code: "system.settings", ParentCode: "system", Name: "系统参数", Path: "/system/settings", Component: "settings/index", Icon: "ControlOutlined", Permission: "settings:read", Type: 2, Sort: 18},
+	{Code: "system.settings.create", ParentCode: "system.settings", Name: "新建参数", Permission: "settings:create", Type: 3, Sort: 1},
+	{Code: "system.settings.update", ParentCode: "system.settings", Name: "编辑参数", Permission: "settings:update", Type: 3, Sort: 2},
+	{Code: "system.settings.delete", ParentCode: "system.settings", Name: "删除参数", Permission: "settings:delete", Type: 3, Sort: 3},
+	{Code: "system.sessions", ParentCode: "system", Name: "在线会话", Path: "/system/sessions", Component: "sessions/index", Icon: "LaptopOutlined", Permission: "sessions:read", Type: 2, Sort: 19},
+	{Code: "system.sessions.kick", ParentCode: "system.sessions", Name: "强制踢出", Permission: "sessions:kick", Type: 3, Sort: 1},
+	{Code: "notifications", Name: "消息中心", Path: "/notifications", Component: "notifications/index", Icon: "BellOutlined", Permission: "notifications:read", Type: 2, Sort: 20},
+	{Code: "notifications.dispatch", ParentCode: "notifications", Name: "发送通知", Permission: "notifications:dispatch", Type: 3, Sort: 1},
 }
 
 // bootstrap 以幂等事务初始化平台超管、默认租户、租户管理员角色及默认菜单/API 绑定。
@@ -279,11 +316,12 @@ ON CONFLICT (tenant_id, role_id, api_id) DO NOTHING`,
 				pid := menuIDs[m.ParentCode]
 				parentID = &pid
 			}
+			visible := m.Type != 3
 			if err := tx.Exec(`
 INSERT INTO sys_menus (id, parent_id, code, name, type, path, component, icon, permission, sort, visible, status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true, 1)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 ON CONFLICT (code) DO NOTHING`,
-				ids.Next(), parentID, m.Code, m.Name, m.Type, m.Path, m.Component, m.Icon, m.Permission, m.Sort,
+				ids.Next(), parentID, m.Code, m.Name, m.Type, m.Path, m.Component, m.Icon, m.Permission, m.Sort, visible,
 			).Error; err != nil {
 				return fmt.Errorf("seed menu %s: %w", m.Code, err)
 			}

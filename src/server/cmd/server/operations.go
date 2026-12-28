@@ -20,6 +20,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/menu"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/notification"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/setting"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/user"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/authz"
@@ -121,6 +122,8 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 				"createTenant",
 				"deptCreate",
 				"notificationDispatch",
+				"settingCreate",
+				"platformSettingCreate",
 			} {
 				reg.OperationMiddleware[opID] = append(reg.OperationMiddleware[opID], idem)
 			}
@@ -171,6 +174,9 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 	if err := authSvc.RegisterRoutes(reg); err != nil {
 		return nil, err
 	}
+	if err := authSvc.RegisterSessionAdminRoutes(reg); err != nil {
+		return nil, err
+	}
 	tenantSvc := deps.Tenant
 	if tenantSvc == nil {
 		tenantSvc = tenant.NewService(nil, nil, nil)
@@ -215,6 +221,9 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		return nil, err
 	}
 	if err := notification.Register(reg, deps.DB, deps.IDs); err != nil {
+		return nil, err
+	}
+	if err := setting.Register(reg, deps.DB, deps.IDs); err != nil {
 		return nil, err
 	}
 	return reg, nil

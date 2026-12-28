@@ -58,7 +58,7 @@ func registry(t *testing.T, d *db.DB, ids *idgen.Generator, rev *revocations) *h
 // TestRoutes 验证两种引擎的路由、契约和缺少租户时的拒绝行为。
 func TestRoutes(t *testing.T) {
 	r := registry(t, nil, nil, nil)
-	if len(r.Routes()) != 39 {
+	if len(r.Routes()) != 40 {
 		t.Fatalf("路由数量 %d", len(r.Routes()))
 	}
 	_, err := r.OpenAPI31(httpapi.OpenAPIInfo{})

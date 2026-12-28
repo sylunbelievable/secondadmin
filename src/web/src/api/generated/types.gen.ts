@@ -137,6 +137,13 @@ export type PageAuditPlatformLog = {
     total: number;
 };
 
+export type PageAuthSessionInfo = {
+    items: Array<SessionInfo>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
 export type PageCronCronJobItem = {
     items: Array<CronJobItem>;
     page: number;
@@ -172,6 +179,20 @@ export type PageRoleRoleRecord = {
     total: number;
 };
 
+export type PageSettingSettingItem = {
+    items: Array<SettingItem>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
+export type PageTenantTenantUserItem = {
+    items: Array<TenantUserItem>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
 export type PageUserUserRecord = {
     items: Array<UserRecord>;
     page: number;
@@ -194,6 +215,36 @@ export type Principal = {
     tenantId: string;
     userId: string;
     username: string;
+};
+
+export type SessionInfo = {
+    clientIp: string;
+    createdAt: string;
+    deviceId: string;
+    impersonationReason?: string;
+    isCurrent: boolean;
+    isImpersonation: boolean;
+    lastSeenAt: string;
+    sessionId: string;
+    userAgent: string;
+    userId: string;
+    username: string;
+};
+
+export type SettingItem = {
+    createdAt: string;
+    description: string;
+    groupName: string;
+    hasValue: boolean;
+    id: string;
+    isSecret: boolean;
+    key: string;
+    name: string;
+    scope: string;
+    updatedAt: string;
+    updatedBy: string | null;
+    value: string;
+    valueType: string;
 };
 
 export type SignedUrl = {
@@ -229,12 +280,21 @@ export type Tenant = {
     updatedAt: string;
 };
 
+export type TenantUserItem = {
+    displayName: string;
+    email: string;
+    id: string;
+    status: number;
+    username: string;
+};
+
 export type Tokens = {
     accessToken: string;
     csrfToken?: string;
     expiresAt: string;
     principal: Principal;
     refreshToken?: string;
+    tenant?: TenantSummary | null;
 };
 
 export type ApiBindings = {
@@ -389,6 +449,7 @@ export type TenantSummary = {
     expiresAt: string | null;
     id: string;
     name: string;
+    plan: string;
     status: number;
 };
 
@@ -976,6 +1037,183 @@ export type AuthRefreshResponses = {
 };
 
 export type AuthRefreshResponse = AuthRefreshResponses[keyof AuthRefreshResponses];
+
+export type AuthRevokeOtherSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/sessions';
+};
+
+export type AuthRevokeOtherSessionsErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type AuthRevokeOtherSessionsError = AuthRevokeOtherSessionsErrors[keyof AuthRevokeOtherSessionsErrors];
+
+export type AuthRevokeOtherSessionsResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type AuthRevokeOtherSessionsResponse = AuthRevokeOtherSessionsResponses[keyof AuthRevokeOtherSessionsResponses];
+
+export type AuthListSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/sessions';
+};
+
+export type AuthListSessionsErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type AuthListSessionsError = AuthListSessionsErrors[keyof AuthListSessionsErrors];
+
+export type AuthListSessionsResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Array<SessionInfo>;
+        requestId: string;
+    };
+};
+
+export type AuthListSessionsResponse = AuthListSessionsResponses[keyof AuthListSessionsResponses];
+
+export type AuthRevokeSessionData = {
+    body?: never;
+    path: {
+        sessionId: string;
+    };
+    query?: never;
+    url: '/api/v1/auth/sessions/{sessionId}';
+};
+
+export type AuthRevokeSessionErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type AuthRevokeSessionError = AuthRevokeSessionErrors[keyof AuthRevokeSessionErrors];
+
+export type AuthRevokeSessionResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type AuthRevokeSessionResponse = AuthRevokeSessionResponses[keyof AuthRevokeSessionResponses];
 
 export type CronTenantListData = {
     body?: never;
@@ -4007,6 +4245,183 @@ export type PlatformUpdateProfileResponses = {
 
 export type PlatformUpdateProfileResponse = PlatformUpdateProfileResponses[keyof PlatformUpdateProfileResponses];
 
+export type PlatformRevokeOtherSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/auth/sessions';
+};
+
+export type PlatformRevokeOtherSessionsErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformRevokeOtherSessionsError = PlatformRevokeOtherSessionsErrors[keyof PlatformRevokeOtherSessionsErrors];
+
+export type PlatformRevokeOtherSessionsResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type PlatformRevokeOtherSessionsResponse = PlatformRevokeOtherSessionsResponses[keyof PlatformRevokeOtherSessionsResponses];
+
+export type PlatformListSessionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/auth/sessions';
+};
+
+export type PlatformListSessionsErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformListSessionsError = PlatformListSessionsErrors[keyof PlatformListSessionsErrors];
+
+export type PlatformListSessionsResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Array<SessionInfo>;
+        requestId: string;
+    };
+};
+
+export type PlatformListSessionsResponse = PlatformListSessionsResponses[keyof PlatformListSessionsResponses];
+
+export type PlatformRevokeSessionData = {
+    body?: never;
+    path: {
+        sessionId: string;
+    };
+    query?: never;
+    url: '/api/v1/platform/auth/sessions/{sessionId}';
+};
+
+export type PlatformRevokeSessionErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformRevokeSessionError = PlatformRevokeSessionErrors[keyof PlatformRevokeSessionErrors];
+
+export type PlatformRevokeSessionResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type PlatformRevokeSessionResponse = PlatformRevokeSessionResponses[keyof PlatformRevokeSessionResponses];
+
 export type PlatformCronListData = {
     body?: never;
     path?: never;
@@ -4729,6 +5144,272 @@ export type MenuPatchResponses = {
 
 export type MenuPatchResponse = MenuPatchResponses[keyof MenuPatchResponses];
 
+export type PlatformSettingListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        groupName?: string;
+        keyword?: string;
+    };
+    url: '/api/v1/platform/settings';
+};
+
+export type PlatformSettingListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformSettingListError = PlatformSettingListErrors[keyof PlatformSettingListErrors];
+
+export type PlatformSettingListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageSettingSettingItem;
+        requestId: string;
+    };
+};
+
+export type PlatformSettingListResponse = PlatformSettingListResponses[keyof PlatformSettingListResponses];
+
+export type PlatformSettingCreateData = {
+    body: {
+        description?: string;
+        groupName?: string;
+        isSecret?: boolean;
+        key: string;
+        name: string;
+        value?: string;
+        valueType: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/settings';
+};
+
+export type PlatformSettingCreateErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformSettingCreateError = PlatformSettingCreateErrors[keyof PlatformSettingCreateErrors];
+
+export type PlatformSettingCreateResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: SettingItem;
+        requestId: string;
+    };
+};
+
+export type PlatformSettingCreateResponse = PlatformSettingCreateResponses[keyof PlatformSettingCreateResponses];
+
+export type PlatformSettingRemoveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/platform/settings/{id}';
+};
+
+export type PlatformSettingRemoveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformSettingRemoveError = PlatformSettingRemoveErrors[keyof PlatformSettingRemoveErrors];
+
+export type PlatformSettingRemoveResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type PlatformSettingRemoveResponse = PlatformSettingRemoveResponses[keyof PlatformSettingRemoveResponses];
+
+export type PlatformSettingPatchData = {
+    body: {
+        clearValue?: boolean;
+        description?: string | null;
+        groupName?: string | null;
+        isSecret?: boolean | null;
+        key?: string | null;
+        name?: string | null;
+        value?: string | null;
+        valueType?: string | null;
+    };
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/platform/settings/{id}';
+};
+
+export type PlatformSettingPatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformSettingPatchError = PlatformSettingPatchErrors[keyof PlatformSettingPatchErrors];
+
+export type PlatformSettingPatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: SettingItem;
+        requestId: string;
+    };
+};
+
+export type PlatformSettingPatchResponse = PlatformSettingPatchResponses[keyof PlatformSettingPatchResponses];
+
 export type ListTenantsData = {
     body?: never;
     path?: never;
@@ -4797,6 +5478,9 @@ export type ListTenantsResponse = ListTenantsResponses[keyof ListTenantsResponse
 
 export type CreateTenantData = {
     body: {
+        adminDisplayName?: string;
+        adminPassword?: string;
+        adminUsername?: string;
         code: string;
         expiresAt?: string | null;
         name: string;
@@ -4997,6 +5681,73 @@ export type UpdateTenantResponses = {
 };
 
 export type UpdateTenantResponse = UpdateTenantResponses[keyof UpdateTenantResponses];
+
+export type ListTenantUsersData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: {
+        page?: number;
+        pageSize?: number;
+        keyword?: string;
+    };
+    url: '/api/v1/platform/tenants/{id}/users';
+};
+
+export type ListTenantUsersErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type ListTenantUsersError = ListTenantUsersErrors[keyof ListTenantUsersErrors];
+
+export type ListTenantUsersResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageTenantTenantUserItem;
+        requestId: string;
+    };
+};
+
+export type ListTenantUsersResponse = ListTenantUsersResponses[keyof ListTenantUsersResponses];
 
 export type RoleListData = {
     body?: never;
@@ -5567,6 +6318,398 @@ export type RoleSetMenusResponses = {
 };
 
 export type RoleSetMenusResponse = RoleSetMenusResponses[keyof RoleSetMenusResponses];
+
+export type SessionListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        userId?: number;
+        keyword?: string;
+    };
+    url: '/api/v1/sessions';
+};
+
+export type SessionListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SessionListError = SessionListErrors[keyof SessionListErrors];
+
+export type SessionListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageAuthSessionInfo;
+        requestId: string;
+    };
+};
+
+export type SessionListResponse = SessionListResponses[keyof SessionListResponses];
+
+export type SessionKickData = {
+    body?: never;
+    path: {
+        userId: number;
+        sessionId: string;
+    };
+    query?: never;
+    url: '/api/v1/sessions/{userId}/{sessionId}';
+};
+
+export type SessionKickErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SessionKickError = SessionKickErrors[keyof SessionKickErrors];
+
+export type SessionKickResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type SessionKickResponse = SessionKickResponses[keyof SessionKickResponses];
+
+export type SettingListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        groupName?: string;
+        keyword?: string;
+    };
+    url: '/api/v1/settings';
+};
+
+export type SettingListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SettingListError = SettingListErrors[keyof SettingListErrors];
+
+export type SettingListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageSettingSettingItem;
+        requestId: string;
+    };
+};
+
+export type SettingListResponse = SettingListResponses[keyof SettingListResponses];
+
+export type SettingCreateData = {
+    body: {
+        description?: string;
+        groupName?: string;
+        isSecret?: boolean;
+        key: string;
+        name: string;
+        value?: string;
+        valueType: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/settings';
+};
+
+export type SettingCreateErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SettingCreateError = SettingCreateErrors[keyof SettingCreateErrors];
+
+export type SettingCreateResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: SettingItem;
+        requestId: string;
+    };
+};
+
+export type SettingCreateResponse = SettingCreateResponses[keyof SettingCreateResponses];
+
+export type SettingRemoveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/settings/{id}';
+};
+
+export type SettingRemoveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SettingRemoveError = SettingRemoveErrors[keyof SettingRemoveErrors];
+
+export type SettingRemoveResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type SettingRemoveResponse = SettingRemoveResponses[keyof SettingRemoveResponses];
+
+export type SettingPatchData = {
+    body: {
+        clearValue?: boolean;
+        description?: string | null;
+        groupName?: string | null;
+        isSecret?: boolean | null;
+        key?: string | null;
+        name?: string | null;
+        value?: string | null;
+        valueType?: string | null;
+    };
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/settings/{id}';
+};
+
+export type SettingPatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type SettingPatchError = SettingPatchErrors[keyof SettingPatchErrors];
+
+export type SettingPatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: SettingItem;
+        requestId: string;
+    };
+};
+
+export type SettingPatchResponse = SettingPatchResponses[keyof SettingPatchResponses];
 
 export type SystemEchoData = {
     body: {
@@ -6144,3 +7287,62 @@ export type UserSetRolesResponses = {
 };
 
 export type UserSetRolesResponse = UserSetRolesResponses[keyof UserSetRolesResponses];
+
+export type UserUnlockData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/users/{id}/unlock';
+};
+
+export type UserUnlockErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type UserUnlockError = UserUnlockErrors[keyof UserUnlockErrors];
+
+export type UserUnlockResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type UserUnlockResponse = UserUnlockResponses[keyof UserUnlockResponses];

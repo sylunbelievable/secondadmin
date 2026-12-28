@@ -3,7 +3,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ApiCreateData, ApiCreateErrors, ApiCreateResponses, ApiEnabledData, ApiEnabledErrors, ApiEnabledResponses, ApiListData, ApiListErrors, ApiListResponses, ApiPatchData, ApiPatchErrors, ApiPatchResponses, ApiRemoveData, ApiRemoveErrors, ApiRemoveResponses, AuditLoginData, AuditLoginErrors, AuditLoginResponses, AuditOperationsData, AuditOperationsErrors, AuditOperationsResponses, AuditPlatformData, AuditPlatformErrors, AuditPlatformResponses, AuthChangePasswordData, AuthChangePasswordErrors, AuthChangePasswordResponses, AuthLoginData, AuthLoginErrors, AuthLoginResponses, AuthLogoutData, AuthLogoutErrors, AuthLogoutResponses, AuthMeData, AuthMeErrors, AuthMeResponses, AuthRefreshData, AuthRefreshErrors, AuthRefreshResponses, AuthUpdateProfileData, AuthUpdateProfileErrors, AuthUpdateProfileResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, CronTenantCreateData, CronTenantCreateErrors, CronTenantCreateResponses, CronTenantHandlersData, CronTenantHandlersErrors, CronTenantHandlersResponses, CronTenantListData, CronTenantListErrors, CronTenantListResponses, CronTenantPatchData, CronTenantPatchErrors, CronTenantPatchResponses, CronTenantRemoveData, CronTenantRemoveErrors, CronTenantRemoveResponses, CronTenantRunNowData, CronTenantRunNowErrors, CronTenantRunNowResponses, DeptCreateData, DeptCreateErrors, DeptCreateResponses, DeptListData, DeptListErrors, DeptListResponses, DeptPatchData, DeptPatchErrors, DeptPatchResponses, DeptRemoveData, DeptRemoveErrors, DeptRemoveResponses, DictionaryCreateData, DictionaryCreateErrors, DictionaryCreateItemData, DictionaryCreateItemErrors, DictionaryCreateItemResponses, DictionaryCreateResponses, DictionaryEnabledData, DictionaryEnabledErrors, DictionaryEnabledResponses, DictionaryItemsData, DictionaryItemsErrors, DictionaryItemsResponses, DictionaryListData, DictionaryListErrors, DictionaryListResponses, DictionaryPatchData, DictionaryPatchErrors, DictionaryPatchItemData, DictionaryPatchItemErrors, DictionaryPatchItemResponses, DictionaryPatchResponses, DictionaryRemoveData, DictionaryRemoveErrors, DictionaryRemoveItemData, DictionaryRemoveItemErrors, DictionaryRemoveItemResponses, DictionaryRemoveResponses, FileCompleteUploadData, FileCompleteUploadErrors, FileCompleteUploadResponses, FileDownloadUrlData, FileDownloadUrlErrors, FileDownloadUrlResponses, FileInitUploadData, FileInitUploadErrors, FileInitUploadResponses, FileListData, FileListErrors, FileListResponses, FileRemoveData, FileRemoveErrors, FileRemoveResponses, GetTenantData, GetTenantErrors, GetTenantResponses, JobExportUsersData, JobExportUsersErrors, JobExportUsersResponses, JobGetData, JobGetErrors, JobGetResponses, JobListData, JobListErrors, JobListResponses, JobReplayData, JobReplayErrors, JobReplayResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, MenuCreateData, MenuCreateErrors, MenuCreateResponses, MenuEnabledData, MenuEnabledErrors, MenuEnabledResponses, MenuListData, MenuListErrors, MenuListResponses, MenuPatchData, MenuPatchErrors, MenuPatchResponses, MenuRemoveData, MenuRemoveErrors, MenuRemoveResponses, MenuTreeData, MenuTreeErrors, MenuTreeResponses, NotificationArchiveData, NotificationArchiveErrors, NotificationArchiveResponses, NotificationCompleteTodoData, NotificationCompleteTodoErrors, NotificationCompleteTodoResponses, NotificationDismissTodoData, NotificationDismissTodoErrors, NotificationDismissTodoResponses, NotificationDispatchData, NotificationDispatchErrors, NotificationDispatchResponses, NotificationListData, NotificationListErrors, NotificationListResponses, NotificationMarkReadData, NotificationMarkReadErrors, NotificationMarkReadResponses, NotificationReadAllData, NotificationReadAllErrors, NotificationReadAllResponses, NotificationSummaryData, NotificationSummaryErrors, NotificationSummaryResponses, PlatformCronCreateData, PlatformCronCreateErrors, PlatformCronCreateResponses, PlatformCronHandlersData, PlatformCronHandlersErrors, PlatformCronHandlersResponses, PlatformCronListData, PlatformCronListErrors, PlatformCronListResponses, PlatformCronPatchData, PlatformCronPatchErrors, PlatformCronPatchResponses, PlatformCronRemoveData, PlatformCronRemoveErrors, PlatformCronRemoveResponses, PlatformCronRunNowData, PlatformCronRunNowErrors, PlatformCronRunNowResponses, PlatformImpersonateData, PlatformImpersonateErrors, PlatformImpersonateResponses, PlatformLoginData, PlatformLoginErrors, PlatformLoginResponses, PlatformLogoutData, PlatformLogoutErrors, PlatformLogoutResponses, PlatformMeData, PlatformMeErrors, PlatformMeResponses, PlatformUpdateProfileData, PlatformUpdateProfileErrors, PlatformUpdateProfileResponses, RoleApisData, RoleApisErrors, RoleApisResponses, RoleCreateData, RoleCreateErrors, RoleCreateResponses, RoleDetailData, RoleDetailErrors, RoleDetailResponses, RoleListData, RoleListErrors, RoleListResponses, RoleMenusData, RoleMenusErrors, RoleMenusResponses, RolePatchData, RolePatchErrors, RolePatchResponses, RoleRemoveData, RoleRemoveErrors, RoleRemoveResponses, RoleSetApisData, RoleSetApisErrors, RoleSetApisResponses, RoleSetMenusData, RoleSetMenusErrors, RoleSetMenusResponses, SystemEchoData, SystemEchoErrors, SystemEchoResponses, SystemPingData, SystemPingErrors, SystemPingResponses, UpdateTenantData, UpdateTenantErrors, UpdateTenantResponses, UserCreateData, UserCreateErrors, UserCreateResponses, UserDetailData, UserDetailErrors, UserDetailResponses, UserListData, UserListErrors, UserListResponses, UserPatchData, UserPatchErrors, UserPatchResponses, UserRemoveData, UserRemoveErrors, UserRemoveResponses, UserResetData, UserResetErrors, UserResetResponses, UserSetRolesData, UserSetRolesErrors, UserSetRolesResponses } from './types.gen';
+import type { ApiCreateData, ApiCreateErrors, ApiCreateResponses, ApiEnabledData, ApiEnabledErrors, ApiEnabledResponses, ApiListData, ApiListErrors, ApiListResponses, ApiPatchData, ApiPatchErrors, ApiPatchResponses, ApiRemoveData, ApiRemoveErrors, ApiRemoveResponses, AuditLoginData, AuditLoginErrors, AuditLoginResponses, AuditOperationsData, AuditOperationsErrors, AuditOperationsResponses, AuditPlatformData, AuditPlatformErrors, AuditPlatformResponses, AuthChangePasswordData, AuthChangePasswordErrors, AuthChangePasswordResponses, AuthListSessionsData, AuthListSessionsErrors, AuthListSessionsResponses, AuthLoginData, AuthLoginErrors, AuthLoginResponses, AuthLogoutData, AuthLogoutErrors, AuthLogoutResponses, AuthMeData, AuthMeErrors, AuthMeResponses, AuthRefreshData, AuthRefreshErrors, AuthRefreshResponses, AuthRevokeOtherSessionsData, AuthRevokeOtherSessionsErrors, AuthRevokeOtherSessionsResponses, AuthRevokeSessionData, AuthRevokeSessionErrors, AuthRevokeSessionResponses, AuthUpdateProfileData, AuthUpdateProfileErrors, AuthUpdateProfileResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, CronTenantCreateData, CronTenantCreateErrors, CronTenantCreateResponses, CronTenantHandlersData, CronTenantHandlersErrors, CronTenantHandlersResponses, CronTenantListData, CronTenantListErrors, CronTenantListResponses, CronTenantPatchData, CronTenantPatchErrors, CronTenantPatchResponses, CronTenantRemoveData, CronTenantRemoveErrors, CronTenantRemoveResponses, CronTenantRunNowData, CronTenantRunNowErrors, CronTenantRunNowResponses, DeptCreateData, DeptCreateErrors, DeptCreateResponses, DeptListData, DeptListErrors, DeptListResponses, DeptPatchData, DeptPatchErrors, DeptPatchResponses, DeptRemoveData, DeptRemoveErrors, DeptRemoveResponses, DictionaryCreateData, DictionaryCreateErrors, DictionaryCreateItemData, DictionaryCreateItemErrors, DictionaryCreateItemResponses, DictionaryCreateResponses, DictionaryEnabledData, DictionaryEnabledErrors, DictionaryEnabledResponses, DictionaryItemsData, DictionaryItemsErrors, DictionaryItemsResponses, DictionaryListData, DictionaryListErrors, DictionaryListResponses, DictionaryPatchData, DictionaryPatchErrors, DictionaryPatchItemData, DictionaryPatchItemErrors, DictionaryPatchItemResponses, DictionaryPatchResponses, DictionaryRemoveData, DictionaryRemoveErrors, DictionaryRemoveItemData, DictionaryRemoveItemErrors, DictionaryRemoveItemResponses, DictionaryRemoveResponses, FileCompleteUploadData, FileCompleteUploadErrors, FileCompleteUploadResponses, FileDownloadUrlData, FileDownloadUrlErrors, FileDownloadUrlResponses, FileInitUploadData, FileInitUploadErrors, FileInitUploadResponses, FileListData, FileListErrors, FileListResponses, FileRemoveData, FileRemoveErrors, FileRemoveResponses, GetTenantData, GetTenantErrors, GetTenantResponses, JobExportUsersData, JobExportUsersErrors, JobExportUsersResponses, JobGetData, JobGetErrors, JobGetResponses, JobListData, JobListErrors, JobListResponses, JobReplayData, JobReplayErrors, JobReplayResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, ListTenantUsersData, ListTenantUsersErrors, ListTenantUsersResponses, MenuCreateData, MenuCreateErrors, MenuCreateResponses, MenuEnabledData, MenuEnabledErrors, MenuEnabledResponses, MenuListData, MenuListErrors, MenuListResponses, MenuPatchData, MenuPatchErrors, MenuPatchResponses, MenuRemoveData, MenuRemoveErrors, MenuRemoveResponses, MenuTreeData, MenuTreeErrors, MenuTreeResponses, NotificationArchiveData, NotificationArchiveErrors, NotificationArchiveResponses, NotificationCompleteTodoData, NotificationCompleteTodoErrors, NotificationCompleteTodoResponses, NotificationDismissTodoData, NotificationDismissTodoErrors, NotificationDismissTodoResponses, NotificationDispatchData, NotificationDispatchErrors, NotificationDispatchResponses, NotificationListData, NotificationListErrors, NotificationListResponses, NotificationMarkReadData, NotificationMarkReadErrors, NotificationMarkReadResponses, NotificationReadAllData, NotificationReadAllErrors, NotificationReadAllResponses, NotificationSummaryData, NotificationSummaryErrors, NotificationSummaryResponses, PlatformCronCreateData, PlatformCronCreateErrors, PlatformCronCreateResponses, PlatformCronHandlersData, PlatformCronHandlersErrors, PlatformCronHandlersResponses, PlatformCronListData, PlatformCronListErrors, PlatformCronListResponses, PlatformCronPatchData, PlatformCronPatchErrors, PlatformCronPatchResponses, PlatformCronRemoveData, PlatformCronRemoveErrors, PlatformCronRemoveResponses, PlatformCronRunNowData, PlatformCronRunNowErrors, PlatformCronRunNowResponses, PlatformImpersonateData, PlatformImpersonateErrors, PlatformImpersonateResponses, PlatformListSessionsData, PlatformListSessionsErrors, PlatformListSessionsResponses, PlatformLoginData, PlatformLoginErrors, PlatformLoginResponses, PlatformLogoutData, PlatformLogoutErrors, PlatformLogoutResponses, PlatformMeData, PlatformMeErrors, PlatformMeResponses, PlatformRevokeOtherSessionsData, PlatformRevokeOtherSessionsErrors, PlatformRevokeOtherSessionsResponses, PlatformRevokeSessionData, PlatformRevokeSessionErrors, PlatformRevokeSessionResponses, PlatformSettingCreateData, PlatformSettingCreateErrors, PlatformSettingCreateResponses, PlatformSettingListData, PlatformSettingListErrors, PlatformSettingListResponses, PlatformSettingPatchData, PlatformSettingPatchErrors, PlatformSettingPatchResponses, PlatformSettingRemoveData, PlatformSettingRemoveErrors, PlatformSettingRemoveResponses, PlatformUpdateProfileData, PlatformUpdateProfileErrors, PlatformUpdateProfileResponses, RoleApisData, RoleApisErrors, RoleApisResponses, RoleCreateData, RoleCreateErrors, RoleCreateResponses, RoleDetailData, RoleDetailErrors, RoleDetailResponses, RoleListData, RoleListErrors, RoleListResponses, RoleMenusData, RoleMenusErrors, RoleMenusResponses, RolePatchData, RolePatchErrors, RolePatchResponses, RoleRemoveData, RoleRemoveErrors, RoleRemoveResponses, RoleSetApisData, RoleSetApisErrors, RoleSetApisResponses, RoleSetMenusData, RoleSetMenusErrors, RoleSetMenusResponses, SessionKickData, SessionKickErrors, SessionKickResponses, SessionListData, SessionListErrors, SessionListResponses, SettingCreateData, SettingCreateErrors, SettingCreateResponses, SettingListData, SettingListErrors, SettingListResponses, SettingPatchData, SettingPatchErrors, SettingPatchResponses, SettingRemoveData, SettingRemoveErrors, SettingRemoveResponses, SystemEchoData, SystemEchoErrors, SystemEchoResponses, SystemPingData, SystemPingErrors, SystemPingResponses, UpdateTenantData, UpdateTenantErrors, UpdateTenantResponses, UserCreateData, UserCreateErrors, UserCreateResponses, UserDetailData, UserDetailErrors, UserDetailResponses, UserListData, UserListErrors, UserListResponses, UserPatchData, UserPatchErrors, UserPatchResponses, UserRemoveData, UserRemoveErrors, UserRemoveResponses, UserResetData, UserResetErrors, UserResetResponses, UserSetRolesData, UserSetRolesErrors, UserSetRolesResponses, UserUnlockData, UserUnlockErrors, UserUnlockResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -113,6 +113,36 @@ export const authRefresh = <ThrowOnError extends boolean = false>(options: Optio
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+export const authRevokeOtherSessions = <ThrowOnError extends boolean = false>(options?: Options<AuthRevokeOtherSessionsData, ThrowOnError>): RequestResult<AuthRevokeOtherSessionsResponses, AuthRevokeOtherSessionsErrors, ThrowOnError> => (options?.client ?? client).delete<AuthRevokeOtherSessionsResponses, AuthRevokeOtherSessionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/auth/sessions',
+    ...options
+});
+
+export const authListSessions = <ThrowOnError extends boolean = false>(options?: Options<AuthListSessionsData, ThrowOnError>): RequestResult<AuthListSessionsResponses, AuthListSessionsErrors, ThrowOnError> => (options?.client ?? client).get<AuthListSessionsResponses, AuthListSessionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/auth/sessions',
+    ...options
+});
+
+export const authRevokeSession = <ThrowOnError extends boolean = false>(options: Options<AuthRevokeSessionData, ThrowOnError>): RequestResult<AuthRevokeSessionResponses, AuthRevokeSessionErrors, ThrowOnError> => (options.client ?? client).delete<AuthRevokeSessionResponses, AuthRevokeSessionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/auth/sessions/{sessionId}',
+    ...options
 });
 
 export const cronTenantList = <ThrowOnError extends boolean = false>(options?: Options<CronTenantListData, ThrowOnError>): RequestResult<CronTenantListResponses, CronTenantListErrors, ThrowOnError> => (options?.client ?? client).get<CronTenantListResponses, CronTenantListErrors, ThrowOnError>({
@@ -644,6 +674,36 @@ export const platformUpdateProfile = <ThrowOnError extends boolean = false>(opti
     }
 });
 
+export const platformRevokeOtherSessions = <ThrowOnError extends boolean = false>(options?: Options<PlatformRevokeOtherSessionsData, ThrowOnError>): RequestResult<PlatformRevokeOtherSessionsResponses, PlatformRevokeOtherSessionsErrors, ThrowOnError> => (options?.client ?? client).delete<PlatformRevokeOtherSessionsResponses, PlatformRevokeOtherSessionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/auth/sessions',
+    ...options
+});
+
+export const platformListSessions = <ThrowOnError extends boolean = false>(options?: Options<PlatformListSessionsData, ThrowOnError>): RequestResult<PlatformListSessionsResponses, PlatformListSessionsErrors, ThrowOnError> => (options?.client ?? client).get<PlatformListSessionsResponses, PlatformListSessionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/auth/sessions',
+    ...options
+});
+
+export const platformRevokeSession = <ThrowOnError extends boolean = false>(options: Options<PlatformRevokeSessionData, ThrowOnError>): RequestResult<PlatformRevokeSessionResponses, PlatformRevokeSessionErrors, ThrowOnError> => (options.client ?? client).delete<PlatformRevokeSessionResponses, PlatformRevokeSessionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/auth/sessions/{sessionId}',
+    ...options
+});
+
 export const platformCronList = <ThrowOnError extends boolean = false>(options?: Options<PlatformCronListData, ThrowOnError>): RequestResult<PlatformCronListResponses, PlatformCronListErrors, ThrowOnError> => (options?.client ?? client).get<PlatformCronListResponses, PlatformCronListErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
@@ -774,6 +834,54 @@ export const menuPatch = <ThrowOnError extends boolean = false>(options: Options
     }
 });
 
+export const platformSettingList = <ThrowOnError extends boolean = false>(options?: Options<PlatformSettingListData, ThrowOnError>): RequestResult<PlatformSettingListResponses, PlatformSettingListErrors, ThrowOnError> => (options?.client ?? client).get<PlatformSettingListResponses, PlatformSettingListErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/settings',
+    ...options
+});
+
+export const platformSettingCreate = <ThrowOnError extends boolean = false>(options: Options<PlatformSettingCreateData, ThrowOnError>): RequestResult<PlatformSettingCreateResponses, PlatformSettingCreateErrors, ThrowOnError> => (options.client ?? client).post<PlatformSettingCreateResponses, PlatformSettingCreateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const platformSettingRemove = <ThrowOnError extends boolean = false>(options: Options<PlatformSettingRemoveData, ThrowOnError>): RequestResult<PlatformSettingRemoveResponses, PlatformSettingRemoveErrors, ThrowOnError> => (options.client ?? client).delete<PlatformSettingRemoveResponses, PlatformSettingRemoveErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/settings/{id}',
+    ...options
+});
+
+export const platformSettingPatch = <ThrowOnError extends boolean = false>(options: Options<PlatformSettingPatchData, ThrowOnError>): RequestResult<PlatformSettingPatchResponses, PlatformSettingPatchErrors, ThrowOnError> => (options.client ?? client).patch<PlatformSettingPatchResponses, PlatformSettingPatchErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/settings/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 export const listTenants = <ThrowOnError extends boolean = false>(options?: Options<ListTenantsData, ThrowOnError>): RequestResult<ListTenantsResponses, ListTenantsErrors, ThrowOnError> => (options?.client ?? client).get<ListTenantsResponses, ListTenantsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
             in: 'cookie',
@@ -820,6 +928,16 @@ export const updateTenant = <ThrowOnError extends boolean = false>(options: Opti
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+export const listTenantUsers = <ThrowOnError extends boolean = false>(options: Options<ListTenantUsersData, ThrowOnError>): RequestResult<ListTenantUsersResponses, ListTenantUsersErrors, ThrowOnError> => (options.client ?? client).get<ListTenantUsersResponses, ListTenantUsersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/platform/tenants/{id}/users',
+    ...options
 });
 
 export const roleList = <ThrowOnError extends boolean = false>(options?: Options<RoleListData, ThrowOnError>): RequestResult<RoleListResponses, RoleListErrors, ThrowOnError> => (options?.client ?? client).get<RoleListResponses, RoleListErrors, ThrowOnError>({
@@ -928,6 +1046,74 @@ export const roleSetMenus = <ThrowOnError extends boolean = false>(options: Opti
     }
 });
 
+export const sessionList = <ThrowOnError extends boolean = false>(options?: Options<SessionListData, ThrowOnError>): RequestResult<SessionListResponses, SessionListErrors, ThrowOnError> => (options?.client ?? client).get<SessionListResponses, SessionListErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/sessions',
+    ...options
+});
+
+export const sessionKick = <ThrowOnError extends boolean = false>(options: Options<SessionKickData, ThrowOnError>): RequestResult<SessionKickResponses, SessionKickErrors, ThrowOnError> => (options.client ?? client).delete<SessionKickResponses, SessionKickErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/sessions/{userId}/{sessionId}',
+    ...options
+});
+
+export const settingList = <ThrowOnError extends boolean = false>(options?: Options<SettingListData, ThrowOnError>): RequestResult<SettingListResponses, SettingListErrors, ThrowOnError> => (options?.client ?? client).get<SettingListResponses, SettingListErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/settings',
+    ...options
+});
+
+export const settingCreate = <ThrowOnError extends boolean = false>(options: Options<SettingCreateData, ThrowOnError>): RequestResult<SettingCreateResponses, SettingCreateErrors, ThrowOnError> => (options.client ?? client).post<SettingCreateResponses, SettingCreateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/settings',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const settingRemove = <ThrowOnError extends boolean = false>(options: Options<SettingRemoveData, ThrowOnError>): RequestResult<SettingRemoveResponses, SettingRemoveErrors, ThrowOnError> => (options.client ?? client).delete<SettingRemoveResponses, SettingRemoveErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/settings/{id}',
+    ...options
+});
+
+export const settingPatch = <ThrowOnError extends boolean = false>(options: Options<SettingPatchData, ThrowOnError>): RequestResult<SettingPatchResponses, SettingPatchErrors, ThrowOnError> => (options.client ?? client).patch<SettingPatchResponses, SettingPatchErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/settings/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 /**
  * 校验路径 uint64 参数与请求体编解码
  */
@@ -1029,4 +1215,14 @@ export const userSetRoles = <ThrowOnError extends boolean = false>(options: Opti
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+export const userUnlock = <ThrowOnError extends boolean = false>(options: Options<UserUnlockData, ThrowOnError>): RequestResult<UserUnlockResponses, UserUnlockErrors, ThrowOnError> => (options.client ?? client).post<UserUnlockResponses, UserUnlockErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'session',
+            type: 'apiKey'
+        }],
+    url: '/api/v1/users/{id}/unlock',
+    ...options
 });
