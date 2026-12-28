@@ -27,7 +27,7 @@ import {
   settingRemove,
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { Permission } from "@/components/pro/Permission";
 import {
   recordPath,
@@ -143,7 +143,7 @@ function Editor({
     close,
   );
   return (
-    <FormModal<Values>
+    <FormDrawer<Values>
       open
       title={row ? "编辑参数" : "新建参数"}
       initialValues={initial}
@@ -241,7 +241,7 @@ function Editor({
       <Form.Item name="description" label="说明">
         <Input.TextArea maxLength={500} />
       </Form.Item>
-    </FormModal>
+    </FormDrawer>
   );
 }
 function displayValue(row: SettingItem) {

@@ -28,7 +28,7 @@ import {
   menuPatch,
   menuRemove,
 } from "@/api/generated";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { StatusView } from "@/components/status/StatusView";
 import {
   recordPath,
@@ -149,7 +149,7 @@ export function MenusPage() {
         />
       )}
       {edit !== undefined && (
-        <FormModal<MenuCreateData["body"]>
+        <FormDrawer<MenuCreateData["body"]>
           title={edit ? "编辑菜单" : "新建菜单"}
           open
           initialValues={initial}
@@ -191,7 +191,7 @@ export function MenusPage() {
             <Switch />
           </Form.Item>
           <StatusField />
-        </FormModal>
+        </FormDrawer>
       )}
     </Card>
   );

@@ -27,6 +27,7 @@ import {
   updateTenant,
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { FormModal } from "@/components/pro/FormModal";
 import {
   Filters,
@@ -116,7 +117,7 @@ function TenantEditor({
     close,
   );
   return (
-    <FormModal<Values>
+    <FormDrawer<Values>
       title={tenant ? "编辑租户" : "新建租户"}
       open
       initialValues={initial}
@@ -216,7 +217,7 @@ function TenantEditor({
           </Form.Item>
         </>
       )}
-    </FormModal>
+    </FormDrawer>
   );
 }
 /** 二次验证完成后原子切换身份，令牌只保存在内存。 */

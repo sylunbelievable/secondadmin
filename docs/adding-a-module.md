@@ -458,6 +458,9 @@ import {
 	projectPatch,
 	projectRemove,
 } from "@/api/generated";
+// 表单弹层选型规范（见 AGENTS.md §3.5）：
+// - ≤ 5 个普通字段的短表单使用 FormModal；
+// - ≥ 6 个字段，或含多行文本/JSON/分组的中长表单一律使用右侧边抽屉 FormDrawer（默认宽度 520px）。
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";

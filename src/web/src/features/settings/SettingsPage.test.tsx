@@ -40,7 +40,8 @@ vi.mock("@/api/generated", async (original) => {
 });
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const submit = () => fireEvent.click(screen.getByText("OK"));
+const submit = () =>
+  fireEvent.click(screen.getByRole("button", { name: /确\s*定/ }));
 it("只读权限隐藏写入口且不显示密文", async () => {
   renderPage(<SettingsPage scope="tenant" />, ["settings:read"]);
   expect(await screen.findByText("已配置（密文）")).toBeTruthy();

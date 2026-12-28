@@ -36,6 +36,7 @@ import {
 } from "@/api/generated";
 import { identityOptions } from "@/api/session";
 import { DataTableCard } from "@/components/pro/DataTableCard";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";
 import { UserAvatar } from "@/components/pro/UserAvatar";
@@ -369,7 +370,7 @@ export function UsersPage() {
         </FormModal>
       )}
       {edit !== undefined && (
-        <FormModal<UserCreateData["body"]>
+        <FormDrawer<UserCreateData["body"]>
           title={edit ? "编辑用户" : "新建用户"}
           open
           initialValues={edit ?? defaults}
@@ -402,7 +403,7 @@ export function UsersPage() {
             <TreeSelect allowClear treeData={tree} loading={depts.isFetching} />
           </Form.Item>
           <StatusField />
-        </FormModal>
+        </FormDrawer>
       )}
     </>
   );

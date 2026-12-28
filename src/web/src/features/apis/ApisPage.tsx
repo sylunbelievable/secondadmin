@@ -12,7 +12,7 @@ import {
   apiRemove,
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import {
   Filters,
   recordPath,
@@ -114,7 +114,7 @@ export function ApisPage() {
         ]}
       />
       {edit !== undefined && (
-        <FormModal
+        <FormDrawer
           title={edit ? "编辑接口" : "新建接口"}
           open
           initialValues={edit ?? defaults}
@@ -156,7 +156,7 @@ export function ApisPage() {
             <Input.TextArea />
           </Form.Item>
           <StatusField />
-        </FormModal>
+        </FormDrawer>
       )}
     </>
   );

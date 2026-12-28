@@ -30,7 +30,7 @@ import {
   roleList,
   userList,
 } from "@/api/generated";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
 import {
@@ -153,7 +153,7 @@ function Editor({
     },
   });
   return (
-    <FormModal<Body>
+    <FormDrawer<Body>
       form={form}
       open
       title={draft.id ? "编辑部门" : draft.parentId ? "新建子部门" : "新建部门"}
@@ -203,7 +203,7 @@ function Editor({
         <InputNumber precision={0} />
       </Form.Item>
       <StatusField />
-    </FormModal>
+    </FormDrawer>
   );
 }
 /** 维护层级与负责人，变更后同步刷新用户所属部门。 */

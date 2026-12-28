@@ -173,11 +173,11 @@ it("创建时保留手动名称，填入处理器默认值并拒绝数组参数"
     JSON.stringify({ x: 1 }, null, 2),
   );
   fireEvent.change(payload, { target: { value: "[]" } });
-  fireEvent.click(modal.getByText("OK"));
+  fireEvent.click(modal.getByRole("button", { name: /确\s*定/ }));
   expect(await modal.findByText("请输入合法的 JSON 对象")).toBeTruthy();
   expect(sdk.cronTenantCreate).not.toHaveBeenCalled();
   fireEvent.change(payload, { target: { value: "{}" } });
-  fireEvent.click(modal.getByText("OK"));
+  fireEvent.click(modal.getByRole("button", { name: /确\s*定/ }));
   await waitFor(() =>
     expect(sdk.cronTenantCreate).toHaveBeenCalledWith({
       body: {
@@ -201,7 +201,7 @@ it("编辑时锁定编码和类型，快捷预设只更新可编辑配置", asyn
   expect(modal.getByLabelText("编码").hasAttribute("disabled")).toBe(true);
   expect(modal.getByLabelText("任务类型").hasAttribute("disabled")).toBe(true);
   fireEvent.click(modal.getByText(/每小时/));
-  fireEvent.click(modal.getByText("OK"));
+  fireEvent.click(modal.getByRole("button", { name: /确\s*定/ }));
   await waitFor(() =>
     expect(sdk.cronTenantPatch).toHaveBeenCalledWith({
       path: { id: "1234567890123456789" },

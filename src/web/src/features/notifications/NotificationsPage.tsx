@@ -27,7 +27,7 @@ import {
   notificationDispatch,
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
 import { requiredText } from "@/features/dashboard/catalog";
@@ -124,7 +124,7 @@ function Dispatch({ close }: { close: () => void }) {
     },
   });
   return (
-    <FormModal<Draft>
+    <FormDrawer<Draft>
       title="发送通知 / 派发倒计时待办"
       open
       form={form}
@@ -230,7 +230,7 @@ function Dispatch({ close }: { close: () => void }) {
       <Form.Item name="meta" label="附加信息（JSON 对象）" rules={[metadata]}>
         <Input.TextArea />
       </Form.Item>
-    </FormModal>
+    </FormDrawer>
   );
 }
 const metrics = {

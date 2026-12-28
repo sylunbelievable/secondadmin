@@ -45,7 +45,7 @@ import {
   platformCronRunNow,
 } from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
-import { FormModal } from "@/components/pro/FormModal";
+import { FormDrawer } from "@/components/pro/FormDrawer";
 import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
 import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
@@ -200,7 +200,7 @@ function CronEditor({
     },
   });
   return (
-    <FormModal<Draft>
+    <FormDrawer<Draft>
       title={row ? "编辑定时任务" : "新建定时任务"}
       open
       form={form}
@@ -286,7 +286,7 @@ function CronEditor({
       >
         <Switch id="cron-enabled" />
       </Form.Item>
-    </FormModal>
+    </FormDrawer>
   );
 }
 function CronDetail({ row }: { row: CronJobItem }) {
