@@ -144,3 +144,26 @@ func TestWriter(t *testing.T) {
 		t.Fatal("lost hijacker")
 	}
 }
+
+func TestOperationMiddlewareOrder(t *testing.T) {
+	for _, access := range []httpapi.AccessLevel{httpapi.AccessPublic, httpapi.AccessAccount} {
+		reg := httpapi.NewRegistry()
+		var order strings.Builder
+		mark := func(name string) httpapi.Middleware {
+			return func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					order.WriteString(name)
+					next.ServeHTTP(w, r)
+				})
+			}
+		}
+		reg.AccessMiddleware[access] = []httpapi.Middleware{mark("A"), mark("B")}
+		reg.OperationMiddleware["test"] = []httpapi.Middleware{mark("C"), mark("D")}
+		op := httpapi.Operation{ID: "test", Method: "GET", Path: "/", Access: access, Middleware: []httpapi.Middleware{mark("E"), mark("F")}}
+		check(t, httpapi.HandleNoInput(reg, op, func(context.Context) (string, error) { order.WriteString("H"); return "", nil }))
+		reg.Routes()[0].H.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+		if order.String() != "ABCDEFH" {
+			t.Fatal(access, order.String())
+		}
+	}
+}

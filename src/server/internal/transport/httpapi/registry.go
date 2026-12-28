@@ -27,13 +27,17 @@ type Operation struct {
 	Tags                                   []string
 	Access                                 AccessLevel
 	SuccessStatus                          int
+	// Middleware 在身份校验和注册表指定的操作中间件之后执行。
+	Middleware []Middleware
 }
 
 type AccessMiddleware map[AccessLevel][]Middleware
 type Registry struct {
 	AccessMiddleware AccessMiddleware
-	routes           []Route
-	operations       []contract
+	// OperationMiddleware 按操作编号注入中间件。
+	OperationMiddleware map[string][]Middleware
+	routes              []Route
+	operations          []contract
 }
 
 type contract struct {
@@ -42,7 +46,9 @@ type contract struct {
 	output reflect.Type
 }
 
-func NewRegistry() *Registry        { return &Registry{AccessMiddleware: make(AccessMiddleware)} }
+func NewRegistry() *Registry {
+	return &Registry{AccessMiddleware: make(AccessMiddleware), OperationMiddleware: make(map[string][]Middleware)}
+}
 func (r *Registry) Routes() []Route { return slices.Clone(r.routes) }
 func Handle[I, O any](r *Registry, op Operation, fn func(context.Context, I) (O, error)) error {
 	if strings.TrimSpace(op.ID) == "" || op.Access < AccessPublic || op.Access > AccessPlatformAdmin || fn == nil {
@@ -88,6 +94,8 @@ func Handle[I, O any](r *Registry, op Operation, fn func(context.Context, I) (O,
 	if op.Access != AccessPublic && len(stack) == 0 {
 		return fmt.Errorf("missing access middleware for non-public operation %q (access=%d)", op.ID, op.Access)
 	}
+	// 先验证访问控制栈，避免操作中间件替代鉴权。
+	stack = slices.Concat(stack, r.OperationMiddleware[op.ID], op.Middleware)
 	for i := len(stack) - 1; i >= 0; i-- {
 		h = stack[i](h)
 	}
