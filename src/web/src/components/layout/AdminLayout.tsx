@@ -53,7 +53,7 @@ import {
   type MenuRecord,
   platformLogout,
 } from "@/api/generated";
-import { menuOptions } from "@/api/session";
+import { menuOptions, systemPingOptions } from "@/api/session";
 import {
   internalPath,
   NotificationDrawer,
@@ -238,6 +238,8 @@ export function AdminLayout({
   const platform =
     mode === "platform" && identity.principal.isPlatformAdmin && !info;
   const menus = useQuery({ ...menuOptions(), enabled: !platform });
+  const ping = useQuery({ ...systemPingOptions, retry: false });
+  const singleTenant = ping.data?.tenancyMode === "single";
   const { items, titles, access } = useMemo(
     () => navigation(platform, menus.data),
     [platform, menus.data],
@@ -374,7 +376,16 @@ export function AdminLayout({
             />
             <Breadcrumb
               className={styles.crumb}
-              items={[{ title: platform ? "平台管理" : "租户空间" }, { title }]}
+              items={[
+                {
+                  title: platform
+                    ? "平台管理"
+                    : singleTenant
+                      ? "管理后台"
+                      : "租户空间",
+                },
+                { title },
+              ]}
             />
             {(refreshing || menus.isRefetching) && (
               <Spin size="small" aria-label="刷新中" />

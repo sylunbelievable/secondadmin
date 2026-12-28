@@ -34,11 +34,12 @@ import (
 
 var info = httpapi.OpenAPIInfo{Title: "SecondAdmin API", Version: "2.0.0"}
 
-// Ping 表示系统健康与运行引擎状态响应。
+// Ping 表示系统健康、运行引擎与租户运行模式响应。
 type Ping struct {
 	Status      string `json:"status"`
 	Engine      string `json:"engine"`
 	Environment string `json:"environment"`
+	TenancyMode string `json:"tenancyMode"`
 }
 
 // EchoInput 表示系统回显契约测试入参。
@@ -149,7 +150,11 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		Summary: "查询服务运行状态与当前 HTTP 引擎",
 		Tags:    []string{"system"},
 	}, func(context.Context) (Ping, error) {
-		return Ping{Status: "ok", Engine: c.HTTP.Engine, Environment: c.Environment}, nil
+		mode := c.Auth.TenancyMode
+		if mode == "" {
+			mode = config.TenancyMulti
+		}
+		return Ping{Status: "ok", Engine: c.HTTP.Engine, Environment: c.Environment, TenancyMode: mode}, nil
 	}); err != nil {
 		return nil, err
 	}

@@ -53,7 +53,7 @@ func TestServer(t *testing.T) {
 		get("/readyz", 200, "")
 		dependency = errors.New("offline")
 		get("/readyz", 503, "")
-		get("/api/v1/system/ping", 200, `{"code":"OK","data":{"status":"ok","engine":"`+engine+`","environment":"dev"},"requestId":"fixed"}`)
+		get("/api/v1/system/ping", 200, `{"code":"OK","data":{"status":"ok","engine":"`+engine+`","environment":"dev","tenancyMode":"multi"},"requestId":"fixed"}`)
 		get("/metrics", 200, `route="/api/v1/system/ping"`)
 	}
 }

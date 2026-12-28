@@ -784,12 +784,16 @@
           },
           "status": {
             "type": "string"
+          },
+          "tenancyMode": {
+            "type": "string"
           }
         },
         "required": [
           "status",
           "engine",
-          "environment"
+          "environment",
+          "tenancyMode"
         ],
         "type": "object"
       },

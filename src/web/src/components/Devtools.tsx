@@ -14,13 +14,16 @@ const QueryTools = import.meta.env.DEV
       })),
     )
   : null;
-/** 仅开发模式加载路由与查询调试面板。 */
+/** 仅开发模式加载路由与查询调试面板，统一停靠在左下角侧栏区域，避免遮挡右下角分页与抽屉操作按钮。 */
 export function Devtools() {
   if (!import.meta.env.DEV || !RouterTools || !QueryTools) return null;
   return (
     <Suspense fallback={null}>
-      <RouterTools position="bottom-right" />
       <QueryTools buttonPosition="bottom-left" />
+      <RouterTools
+        position="bottom-left"
+        toggleButtonProps={{ style: { left: 72 } }}
+      />
     </Suspense>
   );
 }

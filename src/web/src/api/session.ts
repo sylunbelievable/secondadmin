@@ -5,7 +5,7 @@ import {
   syncActiveIdentity,
   type WorkspaceMode,
 } from "@/store/appStore";
-import { authMe, menuTree, platformMe } from "./generated";
+import { authMe, menuTree, platformMe, systemPing } from "./generated";
 
 /** 代理使用租户身份，避免复用平台管理员的权限。 */
 export function identityOptions(mode: WorkspaceMode) {
@@ -35,3 +35,10 @@ export const menuOptions = () =>
     queryFn: async ({ signal }) =>
       (await menuTree({ signal, throwOnError: true })).data.data,
   });
+/** 公开服务元信息（运行引擎、环境与单/多租户模式），供登录页、导航与工作台共享缓存。 */
+export const systemPingOptions = queryOptions({
+  queryKey: ["system", "ping"],
+  staleTime: 5 * 60_000,
+  queryFn: async ({ signal }) =>
+    (await systemPing({ signal, throwOnError: true })).data.data,
+});

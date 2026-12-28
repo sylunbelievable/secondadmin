@@ -81,16 +81,29 @@ type loginInput struct {
 }
 
 func (s *Service) resolve(ctx context.Context, host, code string) (uint64, error) {
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	mapped := s.cfg.TrustedTenantDomains[normalize(host)]
 	code = normalize(code)
-	if code == "" {
-		code = mapped
-	}
-	if code == "" || mapped != "" && code != mapped {
-		return 0, apperr.BadRequest("", "invalid tenant")
+	if normalize(s.cfg.TenancyMode) == config.TenancySingle {
+		single := normalize(s.cfg.SingleTenantCode)
+		if single == "" {
+			return 0, apperr.BadRequest("", "invalid tenant")
+		}
+		// 单租户模式自动绑定固定默认租户，禁止切换到其他租户编码。
+		if code == "" {
+			code = single
+		} else if code != single {
+			return 0, apperr.BadRequest("", "invalid tenant")
+		}
+	} else {
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		mapped := s.cfg.TrustedTenantDomains[normalize(host)]
+		if code == "" {
+			code = mapped
+		}
+		if code == "" || mapped != "" && code != mapped {
+			return 0, apperr.BadRequest("", "invalid tenant")
+		}
 	}
 	var t tenantSummary
 	err := s.db.WithPrimary(db.WithSystemBypass(ctx, "auth_login")).Table("sys_tenants").Where("code = ?", code).Take(&t).Error

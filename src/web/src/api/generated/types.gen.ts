@@ -204,6 +204,7 @@ export type Ping = {
     engine: string;
     environment: string;
     status: string;
+    tenancyMode: string;
 };
 
 export type Principal = {

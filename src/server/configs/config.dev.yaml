@@ -60,6 +60,8 @@ auth:
   refreshTokenTTL: 168h
   impersonationTTL: 30m
   maxDevices: 5
+  tenancyMode: multi
+  singleTenantCode: default
   cookie:
     secure: false
     sameSite: lax

@@ -19,6 +19,10 @@ const (
 	EngineGin = "gin"
 	// EngineIris14 可切换 HTTP 引擎（Iris v14）
 	EngineIris14 = "iris14"
+	// TenancyMulti 默认多租户模式
+	TenancyMulti = "multi"
+	// TenancySingle 单租户退化模式（隐藏租户概念，固定绑定单一默认租户）
+	TenancySingle = "single"
 )
 
 // Config 保存 SecondAdmin 后端全部运行时配置。
@@ -104,13 +108,17 @@ type Storage struct {
 	AllowedMIMEs     []string      `mapstructure:"allowedMimes"`
 }
 
-// Auth 配置 JWT、Redis 会话、Cookie、CSRF 与多租户登录域名映射。
+// Auth 配置 JWT、Redis 会话、Cookie、CSRF、单/多租户模式与登录域名映射。
 type Auth struct {
 	JWTSecret            string            `mapstructure:"jwtSecret"`
 	AccessTokenTTL       time.Duration     `mapstructure:"accessTokenTTL"`
 	RefreshTokenTTL      time.Duration     `mapstructure:"refreshTokenTTL"`
 	ImpersonationTTL     time.Duration     `mapstructure:"impersonationTTL"`
 	MaxDevices           int               `mapstructure:"maxDevices"`
+	// TenancyMode 控制租户运行形态："multi"（默认多租户）或 "single"（单租户退化模式）
+	TenancyMode          string            `mapstructure:"tenancyMode"`
+	// SingleTenantCode 在单租户模式下自动绑定的唯一租户编码（默认 "default"）
+	SingleTenantCode     string            `mapstructure:"singleTenantCode"`
 	Cookie               Cookie            `mapstructure:"cookie"`
 	// TrustedTenantDomains 将可信主机名映射到租户编码（例如 "acme.example.com": "acme"）
 	TrustedTenantDomains map[string]string `mapstructure:"trustedTenantDomains"`
@@ -207,6 +215,8 @@ func LoadFromDir(dir string) (Config, error) {
 		"auth.refreshTokenTTL":           "AUTH_REFRESH_TOKEN_TTL",
 		"auth.impersonationTTL":          "AUTH_IMPERSONATION_TTL",
 		"auth.maxDevices":                "AUTH_MAX_DEVICES",
+		"auth.tenancyMode":               "TENANCY_MODE",
+		"auth.singleTenantCode":          "AUTH_SINGLE_TENANT_CODE",
 		"auth.cookie.secure":             "COOKIE_SECURE",
 		"auth.cookie.sameSite":           "COOKIE_SAME_SITE",
 		"auth.cookie.domain":             "COOKIE_DOMAIN",
@@ -273,6 +283,9 @@ func LoadFromDir(dir string) (Config, error) {
 		}
 		cfg.Storage.AllowedMIMEs = mimes
 	}
+
+	cfg.Auth.TenancyMode = strings.ToLower(strings.TrimSpace(cfg.Auth.TenancyMode))
+	cfg.Auth.SingleTenantCode = strings.ToLower(strings.TrimSpace(cfg.Auth.SingleTenantCode))
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
@@ -358,6 +371,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("auth.refreshTokenTTL", 168*time.Hour)
 	v.SetDefault("auth.impersonationTTL", 30*time.Minute)
 	v.SetDefault("auth.maxDevices", 5)
+	v.SetDefault("auth.tenancyMode", TenancyMulti)
+	v.SetDefault("auth.singleTenantCode", "default")
 	v.SetDefault("auth.cookie.sameSite", "lax")
 
 	v.SetDefault("id.workerId", int64(0))
@@ -409,6 +424,10 @@ func (c Config) Validate() error {
 		return errors.New("auth token TTLs must be positive")
 	case c.Auth.MaxDevices < 0:
 		return errors.New("auth.maxDevices cannot be negative")
+	case c.Auth.TenancyMode != "" && c.Auth.TenancyMode != TenancyMulti && c.Auth.TenancyMode != TenancySingle:
+		return fmt.Errorf("auth.tenancyMode must be %q or %q, got %q", TenancyMulti, TenancySingle, c.Auth.TenancyMode)
+	case c.Auth.TenancyMode == TenancySingle && strings.TrimSpace(c.Auth.SingleTenantCode) == "":
+		return errors.New("auth.singleTenantCode (AUTH_SINGLE_TENANT_CODE) is required when tenancyMode is single")
 	case !slices.Contains([]string{"lax", "strict", "none"}, strings.ToLower(strings.TrimSpace(c.Auth.Cookie.SameSite))):
 		return fmt.Errorf("invalid auth.cookie.sameSite %q", c.Auth.Cookie.SameSite)
 	case c.ID.WorkerID < 0 || c.ID.WorkerID > 1023:

@@ -251,6 +251,22 @@ make migrate-status
 make deploy-backup
 ```
 
+### 4.5 单租户退化模式（无多租户需求的项目）
+
+当某个新项目仅服务单一组织（无需多租户 SaaS）时，**无需删改任何数据库表结构、外键或 RLS 策略**，只需在 `.env` 或部署环境变量中启用单租户退化模式：
+
+```env
+TENANCY_MODE=single
+AUTH_SINGLE_TENANT_CODE=default
+```
+
+启用后的行为变化：
+
+- **后端登录**：`POST /api/v1/auth/login` 自动绑定到 `AUTH_SINGLE_TENANT_CODE` 指定的唯一租户（默认 `default`，即 `make bootstrap` 初始化的租户），禁止传其他租户编码登录；`GET /api/v1/system/ping` 返回 `tenancyMode: "single"`。
+- **前端体验**：登录页自动隐藏「租户编码」输入框与「平台控制面登录」Tab，变为标准「用户名 + 密码」登录页；顶部面包屑显示「管理后台」而非「租户空间」；工作台与个人中心自动隐藏租户名、租户编码与套餐信息。
+- **底层运维入口保留**：如需维护菜单目录、接口目录或全局平台定时任务，运维/开发人员仍可直接访问隐藏地址 `/login?mode=platform` 登录平台控制面。
+- **平滑演进**：未来业务如升级为多租户 SaaS，只需将 `TENANCY_MODE` 切回 `multi` 即可立即启用完整多租户隔离，无需迁移表结构。
+
 ---
 
 ## 5. 质量校验与常用 Makefile 目标

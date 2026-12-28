@@ -178,3 +178,42 @@ func TestProductionStorageEndpointsRequireHTTPS(t *testing.T) {
 		t.Fatalf("staging with local-s3 http endpoints should pass: %v", err)
 	}
 }
+
+func TestTenancyModeConfig(t *testing.T) {
+	dir := writeTempConfig(t, `
+database:
+  writeDsn: "postgres://app:secret@127.0.0.1:5432/secondadmin?sslmode=disable"
+`)
+	t.Setenv("APP_ENV", "dev")
+	t.Setenv("TENANCY_MODE", "")
+	t.Setenv("AUTH_SINGLE_TENANT_CODE", "")
+	cfg, err := LoadFromDir(dir)
+	if err != nil {
+		t.Fatalf("默认多租户配置加载失败: %v", err)
+	}
+	if cfg.Auth.TenancyMode != TenancyMulti || cfg.Auth.SingleTenantCode != "default" {
+		t.Fatalf("默认租户模式异常: %+v", cfg.Auth)
+	}
+
+	t.Setenv("TENANCY_MODE", "SINGLE")
+	t.Setenv("AUTH_SINGLE_TENANT_CODE", "Acme")
+	cfg, err = LoadFromDir(dir)
+	if err != nil {
+		t.Fatalf("单租户配置加载失败: %v", err)
+	}
+	if cfg.Auth.TenancyMode != TenancySingle || cfg.Auth.SingleTenantCode != "acme" {
+		t.Fatalf("单租户规范化异常: %+v", cfg.Auth)
+	}
+
+	t.Setenv("TENANCY_MODE", "hybrid")
+	if _, err := LoadFromDir(dir); err == nil {
+		t.Fatal("非法 TENANCY_MODE 未被拒绝")
+	}
+
+	t.Setenv("TENANCY_MODE", "single")
+	cfg.Auth.TenancyMode = TenancySingle
+	cfg.Auth.SingleTenantCode = "  "
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("单租户模式下空 SingleTenantCode 未被拒绝")
+	}
+}

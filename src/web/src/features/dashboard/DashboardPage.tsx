@@ -1,17 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Card, Col, Descriptions, Flex, Row, Spin, Statistic } from "antd";
-import { systemPing } from "@/api/generated";
-import { identityOptions } from "@/api/session";
+import { identityOptions, systemPingOptions } from "@/api/session";
 import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
 import { useAppStore } from "@/store/appStore";
-/** 工作台与个人中心共享布局已验证的身份。 */
+/** 工作台与个人中心共享布局已验证的身份；单租户模式下自动隐藏租户相关字段。 */
 export function AccountSummary() {
   const mode = useAppStore((s) => s.workspaceMode);
   const { data } = useQuery(identityOptions(mode));
+  const ping = useQuery({ ...systemPingOptions, retry: false });
   if (!data) return null;
   const { tenant, displayName, principal } = data;
+  const singleTenant =
+    ping.data?.tenancyMode === "single" && mode !== "platform";
   return (
     <Descriptions
       column={{ xs: 1, sm: 2, lg: 3 }}
@@ -22,25 +24,29 @@ export function AccountSummary() {
           children: displayName || principal.username,
         },
         { key: "user", label: "用户名", children: principal.username },
-        {
-          key: "mode",
-          label: "工作区",
-          children:
-            mode === "platform"
-              ? "平台控制面"
-              : principal.isImpersonation
-                ? "租户代理"
-                : "租户工作台",
-        },
-        ...(tenant
+        ...(!singleTenant
           ? [
-              { key: "tenant", label: "租户", children: tenant.name },
-              { key: "code", label: "租户编码", children: tenant.code },
               {
-                key: "plan",
-                label: "套餐",
-                children: tenant.plan || "未提供",
+                key: "mode",
+                label: "工作区",
+                children:
+                  mode === "platform"
+                    ? "平台控制面"
+                    : principal.isImpersonation
+                      ? "租户代理"
+                      : "租户工作台",
               },
+              ...(tenant
+                ? [
+                    { key: "tenant", label: "租户", children: tenant.name },
+                    { key: "code", label: "租户编码", children: tenant.code },
+                    {
+                      key: "plan",
+                      label: "套餐",
+                      children: tenant.plan || "未提供",
+                    },
+                  ]
+                : []),
             ]
           : []),
       ]}
@@ -51,9 +57,7 @@ export function AccountSummary() {
 export function DashboardPage() {
   const platform = useAppStore((s) => s.workspaceMode === "platform");
   const ping = useQuery({
-    queryKey: ["system", "ping"],
-    queryFn: async ({ signal }) =>
-      (await systemPing({ signal, throwOnError: true })).data.data,
+    ...systemPingOptions,
     refetchInterval: 60000,
   });
   return (
