@@ -15,6 +15,7 @@ func TenantTableNames() map[string]struct{} {
 		"sys_dictionaries": {}, "sys_dictionary_items": {},
 		"sys_login_logs": {}, "sys_operation_logs": {},
 		"sys_files": {}, "sys_async_jobs": {}, "sys_cron_jobs": {},
+		"sys_departments": {}, "sys_notifications": {},
 	}
 }
 
