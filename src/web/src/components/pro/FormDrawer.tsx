@@ -1,5 +1,5 @@
 import { Button, Drawer, Form, Space } from "antd";
-import { type FormOverlayProps, SyncFields } from "./FormModal";
+import { type FormOverlayProps, SyncFields, useReopenReset } from "./FormModal";
 /** 侧栏承载较长表单，切换记录时清除旧字段与错误。 */
 export function FormDrawer<T extends object>({
   title,
@@ -13,6 +13,7 @@ export function FormDrawer<T extends object>({
   children,
 }: FormOverlayProps<T>) {
   const [form] = Form.useForm<T>(external);
+  useReopenReset(form, open);
   return (
     <Drawer
       title={title}
@@ -41,7 +42,7 @@ export function FormDrawer<T extends object>({
         onFinish={onFinish}
         disabled={confirmLoading}
       >
-        <SyncFields initialValues={initialValues} />
+        <SyncFields initialValues={initialValues} recordKey={recordKey} />
         {children}
       </Form>
     </Drawer>
