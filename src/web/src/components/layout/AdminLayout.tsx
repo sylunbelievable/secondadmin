@@ -226,11 +226,19 @@ export function AdminLayout({
     });
     return () => stream.stop();
   }, [sessionId, impersonating, platform, qc, notification, navigate]);
-  const interval = streamMode === "polling" ? 15000 : false;
+  // 断线时每 15 秒轮询；即便 SSE 正常连接，仍保留周期对账，避免待办倒计时（即将超时/已逾期）计数随时间推移陈旧。
+  const interval: number | false = streamMode === "polling" ? 15000 : 60000;
   const summaryQuery = useQuery({
     ...summaryOptions,
     enabled: !platform,
-    refetchInterval: interval,
+    refetchInterval: (query) => {
+      if (streamMode === "polling") return 15000;
+      const data = query.state.data;
+      if (data && (data.pendingTodoCount > 0 || data.dueSoonCount > 0)) {
+        return 30000;
+      }
+      return 60000;
+    },
   });
   const summary = platform ? undefined : summaryQuery.data;
   const urgent = summary ? summary.urgentCount + summary.overdueCount : 0;

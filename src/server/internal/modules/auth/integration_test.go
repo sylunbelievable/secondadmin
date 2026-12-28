@@ -201,17 +201,19 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		}
 		var buf bytes.Buffer
 		check(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))))
-		file, svg, cross, other, owner := ids.Next(), ids.Next(), ids.Next(), ids.Next(), ids.Next()
+		file, svg, cross, peerUser, peerFile, other, owner := ids.Next(), ids.Next(), ids.Next(), ids.Next(), ids.Next(), ids.Next(), ids.Next()
 		key := fmt.Sprintf("tenant/%d/avatar/%d.png", tid, file)
 		meta, err := provider.Put(ctx, key, bytes.NewReader(buf.Bytes()), storage.Meta{ContentType: "image/png", Size: int64(buf.Len())})
 		check(t, err)
 		defer func() { check(t, provider.DeleteAllVersions(ctx, provider.Bucket(), key)) }()
+		exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'peer',?)", peerUser, tid, string(hash))
 		exec("INSERT INTO sys_tenants(id,code,name) VALUES(?,?,'其他')", other, fmt.Sprint(other))
 		exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'user','')", owner, other)
 		insert := func(id, tenant, user uint64, mime, object string) {
 			exec(`INSERT INTO sys_files(id,tenant_id,owner_id,provider,bucket,object_key,version_id,expected_size,mime_type,status) VALUES(?,?,?,'s3',?,?,?,?,?,'ready')`, id, tenant, user, provider.Bucket(), object, meta.VersionID, buf.Len(), mime)
 		}
 		insert(file, tid, uid, "image/png", key)
+		insert(peerFile, tid, peerUser, "image/png", key+".peer")
 		insert(svg, tid, uid, "image/svg+xml", key+".svg")
 		insert(cross, other, owner, "image/png", key+".other")
 		body := func(id uint64) string {
@@ -219,6 +221,13 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		}
 		call(400, profile, body(svg), first.AccessToken)
 		call(400, profile, body(cross), first.AccessToken)
+		// 同租户其他成员的私有图片禁止被绑定为本人头像（防 IDOR）。
+		call(400, profile, body(peerFile), first.AccessToken)
+		// 即使历史数据或异常状态写入了他人文件编号，读取与列表接口也绝不能为其签发下载链接。
+		exec(`UPDATE sys_users SET avatar=?::jsonb WHERE tenant_id=? AND id=?`, fmt.Sprintf(`{"type":"image","fileId":"%d"}`, peerFile), tid, uid)
+		if call(200, me, "", first.AccessToken).AvatarURL != "" || call(200, fmt.Sprint("GET users/", uid), "", first.AccessToken).AvatarURL != "" {
+			t.Fatal("不应为同租户他人私有文件签发头像链接")
+		}
 		got := call(200, profile, body(file), first.AccessToken)
 		if got.Avatar != (auth.Avatar{Type: "image", FileID: fmt.Sprint(file)}) || !strings.Contains(got.AvatarURL, "X-Amz-Expires=900") {
 			t.Fatal("签名头像错误")
@@ -232,16 +241,28 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 			t.Fatal("签名下载错误")
 		}
 		page := call(200, "GET users", "", first.AccessToken)
-		if len(page.Items) != 1 {
+		if len(page.Items) != 2 {
 			t.Fatal("用户列表数量错误")
 		}
-		for _, v := range []result{call(200, me, "", first.AccessToken), call(200, fmt.Sprint("GET users/", uid), "", first.AccessToken), page.Items[0]} {
+		var selfRow result
+		for _, item := range page.Items {
+			if item.ID == fmt.Sprint(uid) {
+				selfRow = item
+			}
+		}
+		for _, v := range []result{call(200, me, "", first.AccessToken), call(200, fmt.Sprint("GET users/", uid), "", first.AccessToken), selfRow} {
 			if v.Avatar != got.Avatar || v.AvatarURL == "" {
 				t.Fatal("用户头像缺失")
 			}
 		}
 		signer.fail = true
-		if call(200, me, "", first.AccessToken).AvatarURL != "" || call(200, "GET users", "", first.AccessToken).Items[0].AvatarURL != "" {
+		var failedSelf result
+		for _, item := range call(200, "GET users", "", first.AccessToken).Items {
+			if item.ID == fmt.Sprint(uid) {
+				failedSelf = item
+			}
+		}
+		if call(200, me, "", first.AccessToken).AvatarURL != "" || failedSelf.AvatarURL != "" {
 			t.Fatal("签名失败时未降级")
 		}
 		signer.fail = false
@@ -251,6 +272,8 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 			t.Fatal("已删除头像仍有签名")
 		}
 		call(200, profile, `{"avatar":{}}`, first.AccessToken)
+		exec("DELETE FROM sys_files WHERE tenant_id=? AND id=?", tid, peerFile)
+		exec("DELETE FROM sys_users WHERE tenant_id=? AND id=?", tid, peerUser)
 	})
 	prefix := fmt.Sprintf("auth:t:%d:", tid)
 	zset := fmt.Sprintf("%suser:%d:sessions", prefix, uid)
@@ -380,6 +403,14 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	checkUser()
 	call(204, resetPath, resetBody, operator.AccessToken)
 	count(1, "SELECT count(*) FROM sys_users WHERE id=? AND session_version=4", uid)
+	// 验证长连接会话复核在活跃会话通过、登出后立即失效。
+	if err := s.ValidateActiveSession(ctx, operator.Principal); err != nil {
+		t.Fatalf("活跃会话复核应通过: %v", err)
+	}
+	call(204, "POST auth/logout", "", operator.AccessToken)
+	if err := s.ValidateActiveSession(ctx, operator.Principal); err == nil {
+		t.Fatal("登出后活跃会话复核必须拒绝")
+	}
 	call(204, "POST platform/auth/logout", "", token)
 	call(401, "GET platform/auth/me", "", token)
 }

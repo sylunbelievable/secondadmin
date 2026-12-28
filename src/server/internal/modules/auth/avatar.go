@@ -69,13 +69,16 @@ func ValidateAvatar(a Avatar, allowImage bool) (Avatar, error) {
 	return a, v.Err()
 }
 
-// 写入和签名共用文件范围，排除已删除、未完成和非白名单格式的对象。
-func avatarFile(tx *gorm.DB, tid uint64, raw string, lock bool) (storage.Ref, error) {
+// 写入和签名共用文件范围，仅允许对象所有者绑定与签名，排除已删除、未完成和非白名单格式的对象。
+func avatarFile(tx *gorm.DB, tid, ownerID uint64, raw string, lock bool) (storage.Ref, error) {
 	id, err := strconv.ParseUint(raw, 10, 63)
-	if err != nil || id == 0 || tid == 0 {
+	if err != nil || id == 0 || tid == 0 || ownerID == 0 {
 		return storage.Ref{}, gorm.ErrRecordNotFound
 	}
-	q := tx.Table("sys_files").Select("bucket,object_key,version_id").Where("tenant_id=? AND id=? AND status='ready' AND deleted_at IS NULL AND mime_type IN ('image/png','image/jpeg','image/webp')", tid, id)
+	q := tx.Table("sys_files").Select("bucket,object_key,version_id").Where(
+		"tenant_id=? AND id=? AND owner_id=? AND status='ready' AND deleted_at IS NULL AND mime_type IN ('image/png','image/jpeg','image/webp')",
+		tid, id, ownerID,
+	)
 	if lock {
 		q = q.Clauses(clause.Locking{Strength: "SHARE"})
 	}
@@ -84,12 +87,12 @@ func avatarFile(tx *gorm.DB, tid uint64, raw string, lock bool) (storage.Ref, er
 	return storage.Ref{Bucket: row.Bucket, Key: row.ObjectKey, VersionID: row.VersionID}, err
 }
 
-// ResolveAvatarURL 在租户事务内获取短期签名，存储不可用时退回默认头像。
-func ResolveAvatarURL(ctx context.Context, tx *gorm.DB, provider storage.Provider, tid uint64, a Avatar) string {
-	if a.Type != "image" || provider == nil || a.FileID == "" || tid == 0 {
+// ResolveAvatarURL 在租户事务内校验文件归属并获取短期签名，存储不可用或非本人文件时退回默认头像。
+func ResolveAvatarURL(ctx context.Context, tx *gorm.DB, provider storage.Provider, tid, ownerID uint64, a Avatar) string {
+	if a.Type != "image" || provider == nil || a.FileID == "" || tid == 0 || ownerID == 0 {
 		return ""
 	}
-	ref, err := avatarFile(tx, tid, a.FileID, false)
+	ref, err := avatarFile(tx, tid, ownerID, a.FileID, false)
 	if err != nil {
 		return ""
 	}
@@ -137,9 +140,9 @@ func (s *Service) updateProfile(ctx context.Context, in profileInput) (identity,
 	}
 	err := s.transaction(ctx, p.TenantID, func(tx *gorm.DB) error {
 		if avatar.Type == "image" {
-			_, err := avatarFile(tx, p.TenantID, avatar.FileID, true)
+			_, err := avatarFile(tx, p.TenantID, p.UserID, avatar.FileID, true)
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return validate.New().Add("avatar.fileId", "请选择本租户已就绪的 PNG、JPEG 或 WebP 图片").Err()
+				return validate.New().Add("avatar.fileId", "请选择本人已就绪的 PNG、JPEG 或 WebP 图片").Err()
 			}
 			if err != nil {
 				return err
@@ -161,7 +164,7 @@ func (s *Service) updateProfile(ctx context.Context, in profileInput) (identity,
 			return apperr.Unauthorized("")
 		}
 		out.DisplayName, out.Avatar = updated.DisplayName, updated.Avatar
-		out.AvatarURL = ResolveAvatarURL(ctx, tx, s.provider, p.TenantID, out.Avatar)
+		out.AvatarURL = ResolveAvatarURL(ctx, tx, s.provider, p.TenantID, p.UserID, out.Avatar)
 		return nil
 	})
 	return out, err

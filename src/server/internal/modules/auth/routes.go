@@ -131,7 +131,7 @@ func (s *Service) me(ctx context.Context) (identity, error) {
 	// 仅在读取资料时生成短期链接，普通鉴权无需访问存储。
 	if v.Avatar.Type == "image" && s.provider != nil && v.Principal.TenantID != 0 {
 		err := s.transaction(ctx, v.Principal.TenantID, func(tx *gorm.DB) error {
-			v.AvatarURL = ResolveAvatarURL(ctx, tx, s.provider, v.Principal.TenantID, v.Avatar)
+			v.AvatarURL = ResolveAvatarURL(ctx, tx, s.provider, v.Principal.TenantID, v.Principal.UserID, v.Avatar)
 			return nil
 		})
 		if err != nil {

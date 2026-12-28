@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/queue"
@@ -99,9 +101,9 @@ func generator(t *testing.T) *idgen.Generator {
 	return ids
 }
 
-// TestValidation 检查站内跳转、元数据及倒计时约束。
+// TestValidation 检查站内跳转、元数据大小、聚合载荷及倒计时约束。
 func TestValidation(t *testing.T) {
-	for _, path := range []string{"//example.org", "javascript:alert(1)", "/\\evil", "/\r\n", "/\t/evil"} {
+	for _, path := range []string{"//example.org", "javascript:alert(1)", "/\\evil", "/\r\n", "/\t/evil", "/" + strings.Repeat("a", maxActionURLBytes)} {
 		in := SendInput{Category: CategoryAlert, Title: "提醒", ActionURL: path}
 		if _, err := in.normalize(); err == nil {
 			t.Fatal(path)
@@ -111,13 +113,38 @@ func TestValidation(t *testing.T) {
 		{Category: CategoryCountdownTodo, Title: "待办"},
 		{Category: CategorySystem, Title: "空", Meta: json.RawMessage("null")},
 		{Category: CategoryTodo, Title: "空", Meta: []int{1}},
+		{Category: CategorySystem, Title: "空", Meta: map[string]string{"blob": strings.Repeat("x", maxMetaBytes)}},
 		{Category: CategorySystem, Title: strings.Repeat("字", 201)},
+		{Category: CategorySystem, Title: "空", DedupKey: strings.Repeat("k", 129)},
 		{Category: CategorySystem, Title: "空", Priority: "other"},
 		{Category: "other", Title: "空"},
 	} {
 		if _, err := in.normalize(); err == nil {
 			t.Fatal(in)
 		}
+	}
+}
+
+// TestSendBatchPayloadLimit 验证高扇出叠加长载荷会被提前拒绝，不会放大写入或内存。
+func TestSendBatchPayloadLimit(t *testing.T) {
+	d, _ := database(t)
+	ids := generator(t)
+	ctx := auth.WithPrincipal(t.Context(), auth.Principal{TenantID: 1, UserID: 1})
+	users := make([]uint64, 1000)
+	for i := range users {
+		users[i] = uint64(i + 1)
+	}
+	err := d.WithTx(ctx, func(tx *gorm.DB) error {
+		_, e := Send(ctx, tx, ids, SendInput{
+			UserIDs:  users,
+			Category: CategorySystem,
+			Title:    "大载荷测试",
+			Meta:     map[string]string{"payload": strings.Repeat("a", 10*1024)},
+		})
+		return e
+	})
+	if err == nil || apperr.From(err).HTTPStatus != http.StatusBadRequest {
+		t.Fatalf("预期拒绝超大聚合载荷，实际: %v", err)
 	}
 }
 
@@ -339,16 +366,41 @@ func TestStream(t *testing.T) {
 			if page.Total != 1 {
 				t.Fatal(page)
 			}
-			hub.Close()
+			// 断开 NATS 连接后，已有事件流应在下一次保活时关闭，新建流请求必须返回 503 促成客户端降级轮询。
+			bus.Conn().Close()
+			if hub.IsReady() {
+				t.Fatal("NATS 断开后 Hub 不应继续就绪")
+			}
 			_, err = io.ReadAll(res.Body)
 			check(t, err)
+			req503, err := http.NewRequestWithContext(ctx, "GET", srv.URL+route.Path, nil)
+			check(t, err)
+			res503, err := srv.Client().Do(req503)
+			check(t, err)
+			res503.Body.Close()
+			if res503.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("NATS 断开后新建 SSE 预期 503，实际 %d", res503.StatusCode)
+			}
+			hub.Close()
 		})
 	}
 }
 
-// TestHubIsolation 检查身份拒绝、跨租户隔离、慢连接及重复关闭。
+// TestHubIsolation 检查未连 NATS 拒绝、会话撤销/令牌过期断开、跨租户隔离、慢连接及重复关闭。
 func TestHubIsolation(t *testing.T) {
-	h := NewHub(nil, nil)
+	// 无 NATS 连接的生产 Hub 必须拒绝启动和订阅，返回 503 促使前端降级轮询而非假连接。
+	unwired := NewHub(nil, nil)
+	if err := unwired.Start(t.Context()); err == nil || unwired.IsReady() {
+		t.Fatalf("未连 NATS 的 Hub 不应就绪: err=%v ready=%v", err, unwired.IsReady())
+	}
+	w503 := httptest.NewRecorder()
+	r503 := httptest.NewRequestWithContext(auth.WithPrincipal(t.Context(), auth.Principal{TenantID: 1, UserID: 1, SessionID: "s1"}), "GET", basePath+"/stream", nil)
+	StreamHandler(unwired).ServeHTTP(w503, r503)
+	if w503.Code != http.StatusServiceUnavailable {
+		t.Fatalf("无 NATS 时预期 503，实际 %d", w503.Code)
+	}
+
+	h := newLocalHub(nil)
 	check(t, h.Start(t.Context()))
 	defer h.Close()
 	for _, p := range []auth.Principal{{}, {UserID: 1, IsPlatformAdmin: true}} {
@@ -359,6 +411,14 @@ func TestHubIsolation(t *testing.T) {
 			t.Fatal(w.Code)
 		}
 	}
+	// 已过期的访问令牌在建连阶段必须立即返回 401。
+	expiredCtx := auth.WithTokenExpiry(auth.WithPrincipal(t.Context(), auth.Principal{TenantID: 1, UserID: 1, SessionID: "exp"}), time.Now().Add(-time.Second))
+	w401 := httptest.NewRecorder()
+	StreamHandler(h).ServeHTTP(w401, httptest.NewRequestWithContext(expiredCtx, "GET", basePath+"/stream", nil))
+	if w401.Code != http.StatusUnauthorized {
+		t.Fatalf("过期令牌预期 401，实际 %d", w401.Code)
+	}
+
 	slow, remove := h.subscribe(subscriberKey{1, 1})
 	defer remove()
 	other, _ := h.subscribe(subscriberKey{2, 1})
@@ -380,4 +440,73 @@ func TestHubIsolation(t *testing.T) {
 	if !strings.Contains(string(last), `"notificationId":"64"`) {
 		t.Fatal(string(last))
 	}
+}
+
+// TestStreamSessionRevocationAndExpiry 验证会话撤销后绝不泄露新通知标题，且访问令牌到期时自动关闭流。
+func TestStreamSessionRevocationAndExpiry(t *testing.T) {
+	t.Run("会话撤销阻断标题投递", func(t *testing.T) {
+		h := newLocalHub(nil)
+		h.pingInterval = 20 * time.Millisecond
+		var revoked atomic.Bool
+		h.SetSessionChecker(func(_ context.Context, _ auth.Principal) error {
+			if revoked.Load() {
+				return apperr.Unauthorized("")
+			}
+			return nil
+		})
+		check(t, h.Start(t.Context()))
+		defer h.Close()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := auth.WithTokenExpiry(auth.WithPrincipal(r.Context(), auth.Principal{TenantID: 1, UserID: 7, SessionID: "sess-1"}), time.Now().Add(time.Minute))
+			StreamHandler(h).ServeHTTP(w, r.WithContext(ctx))
+		}))
+		defer srv.Close()
+
+		res, err := srv.Client().Get(srv.URL)
+		check(t, err)
+		defer res.Body.Close()
+		reader := bufio.NewReader(res.Body)
+		for range 3 {
+			_, err = reader.ReadString('\n')
+			check(t, err)
+		}
+		// 模拟登出/撤销会话后再写入敏感标题通知，确认不会推送给已断开会话的流。
+		revoked.Store(true)
+		data, err := json.Marshal(event{Type: "notification.created", TenantID: 1, UserIDs: []uint64{7}, NotificationIDs: []uint64{99}, Category: CategoryAlert, Priority: PriorityUrgent, Title: "机密待办标题"})
+		check(t, err)
+		h.receive(&nats.Msg{Subject: EventSubjectPrefix + "1", Data: data})
+
+		rest, err := io.ReadAll(res.Body)
+		check(t, err)
+		if strings.Contains(string(rest), "机密待办标题") || strings.Contains(string(rest), "event: notification") {
+			t.Fatalf("会话撤销后仍泄露通知帧: %s", string(rest))
+		}
+	})
+
+	t.Run("令牌到期自动关闭事件流", func(t *testing.T) {
+		h := newLocalHub(nil)
+		h.pingInterval = time.Second
+		check(t, h.Start(t.Context()))
+		defer h.Close()
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := auth.WithTokenExpiry(auth.WithPrincipal(r.Context(), auth.Principal{TenantID: 1, UserID: 8, SessionID: "sess-exp"}), time.Now().Add(120*time.Millisecond))
+			StreamHandler(h).ServeHTTP(w, r.WithContext(ctx))
+		}))
+		defer srv.Close()
+
+		start := time.Now()
+		res, err := srv.Client().Get(srv.URL)
+		check(t, err)
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		check(t, err)
+		if !strings.Contains(string(body), "event: connected") {
+			t.Fatalf("未收到连接帧: %s", string(body))
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("令牌到期后未及时关闭事件流: %v", elapsed)
+		}
+	})
 }

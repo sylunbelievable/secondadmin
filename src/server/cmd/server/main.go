@@ -229,13 +229,14 @@ func run() error {
 	}
 
 	// 7. 装配业务服务、实时通知 SSE Hub、异步操作审计队列与全部路由
-	notifyHub := notification.NewHub(natsConn, log)
-	if err := notifyHub.Start(syncCtx); err != nil {
-		log.Warn("启动实时通知中心失败，客户端将自动降级为轮询", zap.Error(err))
-	}
 	auditSink := audit.NewOperationLogSink(database, ids, 1024)
 	authSvc := auth.NewService(cfg.Auth, database, rdb, ids)
 	authSvc.SetStorage(storeProvider)
+	notifyHub := notification.NewHub(natsConn, log)
+	notifyHub.SetSessionChecker(authSvc.ValidateActiveSession)
+	if err := notifyHub.Start(syncCtx); err != nil {
+		log.Warn("启动实时通知中心失败，客户端将自动降级为轮询", zap.Error(err))
+	}
 	tenantSvc := tenant.NewService(database, ids, authSvc)
 
 	reg, err := operations(cfg, appDeps{

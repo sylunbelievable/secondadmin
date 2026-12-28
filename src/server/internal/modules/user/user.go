@@ -137,7 +137,7 @@ func (s service) enrich(tx *gorm.DB, tid uint64, items []userRecord) error {
 	ids := make([]uint64, 0, len(items))
 	for i := range items {
 		v := &items[i]
-		v.AvatarURL = auth.ResolveAvatarURL(tx.Statement.Context, tx, s.provider, tid, v.Avatar)
+		v.AvatarURL = auth.ResolveAvatarURL(tx.Statement.Context, tx, s.provider, tid, v.ID, v.Avatar)
 		v.RoleIDs = []string{}
 		index[v.ID] = v
 		ids = append(ids, v.ID)

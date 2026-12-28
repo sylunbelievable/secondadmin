@@ -225,6 +225,23 @@ func (s *Service) current(ctx context.Context, p Principal, ver sessionVersions)
 	return me, err
 }
 
+// ValidateActiveSession 复核长连接绑定的会话是否仍在 Redis 中有效且主库账号/租户状态及版本未变更。
+// 用于 SSE 事件流在每次投递和保活前确认身份，确保登出、撤销、改密或停用后立即断开。
+func (s *Service) ValidateActiveSession(ctx context.Context, p Principal) error {
+	if p.UserID == 0 || p.SessionID == "" || p.IsPlatformAdmin != (p.TenantID == 0) {
+		return apperr.Unauthorized("")
+	}
+	stored, ver, err := s.session(ctx, p.TenantID, p.SessionID)
+	if err != nil {
+		return err
+	}
+	if stored.UserID != p.UserID || stored.TenantID != p.TenantID || stored.IsImpersonation != p.IsImpersonation || stored.IsPlatformAdmin != p.IsPlatformAdmin {
+		return apperr.Unauthorized("")
+	}
+	_, err = s.current(ctx, stored, ver)
+	return err
+}
+
 type passwordInput struct {
 	Old string `json:"oldPassword" required:"true"`
 	New string `json:"newPassword" required:"true"`

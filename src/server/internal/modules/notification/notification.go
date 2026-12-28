@@ -35,7 +35,16 @@ const (
 	TodoDismissed         = "dismissed"
 	EventSubjectPrefix    = "events.notify."
 	maxRecipients         = 5000
+	maxActionURLBytes     = 512
+	maxMetaBytes          = 16 << 10 // 16 KiB 单条通知元数据上限
+	maxBatchPayloadBytes  = 8 << 20  // 8 MiB 单次批量扇出聚合载荷上限
 )
+
+// SentRef 表示实际插入的通知主键与收件人，避免批量写入 RETURNING * 重复回传大载荷。
+type SentRef struct {
+	ID     uint64
+	UserID uint64
+}
 
 // NotificationItem 表示个人收件箱的一条记录。
 type NotificationItem struct {
@@ -114,8 +123,11 @@ func (in *SendInput) normalize() (string, error) {
 	if in.Category == CategoryCountdownTodo && in.DueAt == nil {
 		return "", system.Invalid("倒计时待办必须提供截止时间")
 	}
-	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 || utf8.RuneCountInString(in.Content) > 4000 || utf8.RuneCountInString(in.BizType) > 64 || utf8.RuneCountInString(in.BizID) > 128 {
+	if in.Title == "" || utf8.RuneCountInString(in.Title) > 200 || utf8.RuneCountInString(in.Content) > 4000 || utf8.RuneCountInString(in.BizType) > 64 || utf8.RuneCountInString(in.BizID) > 128 || utf8.RuneCountInString(in.DedupKey) > 128 {
 		return "", system.Invalid("标题为空或通知字段超长")
+	}
+	if len(in.ActionURL) > maxActionURLBytes {
+		return "", system.Invalid("跳转路径过长")
 	}
 	// 浏览器会将反斜杠视作路径分隔符，并可能忽略制表符。
 	if u := in.ActionURL; u != "" && (!strings.HasPrefix(u, "/") || strings.HasPrefix(u, "//") || strings.ContainsAny(u, "\\\r\n\t")) {
@@ -125,14 +137,17 @@ func (in *SendInput) normalize() (string, error) {
 		return "{}", nil
 	}
 	raw, err := json.Marshal(in.Meta)
-	if err != nil || raw[0] != '{' {
+	if err != nil || len(raw) == 0 || raw[0] != '{' {
 		return "", system.Invalid("通知元数据必须是 JSON 对象")
+	}
+	if len(raw) > maxMetaBytes {
+		return "", system.Invalid("通知元数据超过 16 KiB 上限")
 	}
 	return string(raw), nil
 }
 
 // Send 在调用方租户事务中写入通知和单条发件箱事件，失败时调用方必须回滚。
-func Send(ctx context.Context, tx *gorm.DB, ids *idgen.Generator, in SendInput) ([]NotificationItem, error) {
+func Send(ctx context.Context, tx *gorm.DB, ids *idgen.Generator, in SendInput) ([]SentRef, error) {
 	tid, ok := db.TenantFromContext(ctx)
 	if !ok {
 		return nil, db.ErrTenantRequired
@@ -152,6 +167,11 @@ func Send(ctx context.Context, tx *gorm.DB, ids *idgen.Generator, in SendInput) 
 	users = slices.Compact(users)
 	if len(users) == 0 || len(users) > maxRecipients || users[0] == 0 || users[len(users)-1] > math.MaxInt64 {
 		return nil, system.Invalid("收件人无效或超过上限")
+	}
+	// 限制单次批量扇出的总字节规模，避免高扇出叠加长正文/元数据放大数据库和进程内存。
+	perRowBytes := len(in.Title) + len(in.Content) + len(in.BizType) + len(in.BizID) + len(in.ActionURL) + len(meta)
+	if int64(len(users))*int64(perRowBytes) > maxBatchPayloadBytes {
+		return nil, system.Invalid("批量通知总载荷超过上限，请缩小受众范围或精简内容")
 	}
 	if err = system.Verify(system.Table(tx, "sys_users").Where("tenant_id=? AND status=1", tid), users); err != nil {
 		return nil, err
@@ -177,11 +197,11 @@ func Send(ctx context.Context, tx *gorm.DB, ids *idgen.Generator, in SendInput) 
 	if err != nil {
 		return nil, err
 	}
-	var items []NotificationItem
+	var items []SentRef
 	err = tx.Raw(`INSERT INTO sys_notifications(id,tenant_id,user_id,sender_user_id,category,priority,title,content,biz_type,biz_id,action_url,meta,dedup_key,todo_status,due_at,remind_at)
 SELECT id,?,user_id,?,?,?,?,?,?,?,?,?::jsonb,NULLIF(?,''),?,?,?
 FROM jsonb_to_recordset(?::jsonb) AS recipients(id bigint,user_id bigint)
-ON CONFLICT (tenant_id,user_id,dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING RETURNING *`, tid, in.SenderUserID, in.Category, in.Priority, in.Title, in.Content, in.BizType, in.BizID, in.ActionURL, meta, in.DedupKey, status, in.DueAt, in.RemindAt, string(batch)).Scan(&items).Error
+ON CONFLICT (tenant_id,user_id,dedup_key) WHERE dedup_key IS NOT NULL DO NOTHING RETURNING id, user_id`, tid, in.SenderUserID, in.Category, in.Priority, in.Title, in.Content, in.BizType, in.BizID, in.ActionURL, meta, in.DedupKey, status, in.DueAt, in.RemindAt, string(batch)).Scan(&items).Error
 	if err != nil || len(items) == 0 {
 		return items, err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/authz"
@@ -60,48 +61,52 @@ func access(r *http.Request) (string, bool, error) {
 	return cookie.Value, true, nil
 }
 
-func (s *Service) authenticate(r *http.Request, platform bool) (identity, error) {
+func (s *Service) authenticate(r *http.Request, platform bool) (identity, time.Time, error) {
 	raw, cookie, err := access(r)
 	if err != nil {
-		return identity{}, err
+		return identity{}, time.Time{}, err
 	}
 	c, err := s.verify(raw)
 	if err != nil {
-		return identity{}, err
+		return identity{}, time.Time{}, err
 	}
 	if c.Platform != platform {
-		return identity{}, apperr.Forbidden("")
+		return identity{}, time.Time{}, apperr.Forbidden("")
 	}
 	if cookie {
 		if err := checkSessionBinding(r, c.SessionID); err != nil {
-			return identity{}, err
+			return identity{}, time.Time{}, err
 		}
 		if r.Method != "GET" && r.Method != "HEAD" && r.Method != "OPTIONS" {
 			if err := csrf(r); err != nil {
-				return identity{}, err
+				return identity{}, time.Time{}, err
 			}
 		}
 	}
 	// 只接受签名声明与服务器会话一致的身份，不读取外部租户请求头。
 	p, ver, err := s.session(r.Context(), c.TenantID, c.SessionID)
 	if err != nil {
-		return identity{}, err
+		return identity{}, time.Time{}, err
 	}
 	if p.UserID != c.UserID || p.IsImpersonation != c.Impersonation || ver != c.sessionVersions {
-		return identity{}, apperr.Unauthorized("")
+		return identity{}, time.Time{}, apperr.Unauthorized("")
 	}
-	return s.current(r.Context(), p, ver)
+	me, err := s.current(r.Context(), p, ver)
+	if err != nil {
+		return identity{}, time.Time{}, err
+	}
+	return me, time.Unix(c.Expires, 0), nil
 }
 
 func (s *Service) authenticateMiddleware(platform bool) httpapi.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			me, err := s.authenticate(r, platform)
+			me, exp, err := s.authenticate(r, platform)
 			if err != nil {
 				reject(w, r, err)
 				return
 			}
-			ctx := WithPrincipal(r.Context(), me.Principal)
+			ctx := WithTokenExpiry(WithPrincipal(r.Context(), me.Principal), exp)
 			next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, identityKey{}, me)))
 		})
 	}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
+
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 )
 
 type subscriberKey struct{ tenantID, userID uint64 }
@@ -17,22 +19,76 @@ type client struct{ frames chan []byte }
 
 // Hub 将租户事件分发给本实例的在线用户，连接由调用方持有。
 type Hub struct {
-	nc           *nats.Conn
-	log          *zap.Logger
-	mu           sync.RWMutex
-	clients      map[subscriberKey]map[*client]struct{}
-	sub          *nats.Subscription
-	stop         func() bool
-	closed       bool
-	pingInterval time.Duration
+	nc             *nats.Conn
+	log            *zap.Logger
+	allowLocal     bool
+	mu             sync.RWMutex
+	clients        map[subscriberKey]map[*client]struct{}
+	sub            *nats.Subscription
+	stop           func() bool
+	closed         bool
+	pingInterval   time.Duration
+	sessionChecker func(context.Context, auth.Principal) error
 }
 
-// NewHub 创建独立的订阅表，空连接可用于本地测试。
+// NewHub 创建依赖实时 NATS 订阅的通知分发中心；未连通 NATS 时拒绝建立假连接 SSE。
 func NewHub(nc *nats.Conn, log *zap.Logger) *Hub {
 	if log == nil {
 		log = zap.NewNop()
 	}
 	return &Hub{nc: nc, log: log, clients: make(map[subscriberKey]map[*client]struct{}), pingInterval: 25 * time.Second}
+}
+
+// newLocalHub 仅用于不启动 NATS 的包内单元测试。
+func newLocalHub(log *zap.Logger) *Hub {
+	h := NewHub(nil, log)
+	h.allowLocal = true
+	return h
+}
+
+// SetSessionChecker 注册长连接实时会话复核函数，在推送每条通知和保活前校验登出/撤销状态。
+func (h *Hub) SetSessionChecker(fn func(context.Context, auth.Principal) error) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.sessionChecker = fn
+	h.mu.Unlock()
+}
+
+func (h *Hub) checkSession(ctx context.Context, p auth.Principal) bool {
+	if h == nil {
+		return false
+	}
+	h.mu.RLock()
+	checker := h.sessionChecker
+	h.mu.RUnlock()
+	if checker == nil {
+		return true
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return checker(checkCtx, p) == nil
+}
+
+// IsReady 报告事件中心是否具备存活的实时分发通道，用于拒绝或断开无 NATS 订阅的假连接。
+func (h *Hub) IsReady() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.readyLocked()
+}
+
+func (h *Hub) readyLocked() bool {
+	if h.closed {
+		return false
+	}
+	if h.allowLocal {
+		return true
+	}
+	return h.nc != nil && h.sub != nil && h.sub.IsValid() && h.nc.IsConnected()
 }
 
 // Start 使用普通订阅接收 JetStream 发布时的实时副本，每个实例均能收到。
@@ -47,6 +103,9 @@ func (h *Hub) Start(ctx context.Context) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if !h.allowLocal && h.nc == nil {
+		return errors.New("未连接 NATS，无法启动实时通知中心")
 	}
 	if h.nc != nil {
 		sub, err := h.nc.Subscribe(EventSubjectPrefix+"*", h.receive)
@@ -90,9 +149,12 @@ func (h *Hub) Close() {
 }
 
 func (h *Hub) subscribe(k subscriberKey) (*client, func()) {
+	if h == nil {
+		return nil, nil
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.closed {
+	if !h.readyLocked() {
 		return nil, nil
 	}
 	c := &client{frames: make(chan []byte, 32)}

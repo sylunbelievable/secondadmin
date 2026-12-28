@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
@@ -19,6 +20,7 @@ type Principal struct {
 	ImpersonationReason  string `json:"impersonationReason,omitempty"`
 }
 type principalKey struct{}
+type tokenExpiryKey struct{}
 
 // WithPrincipal 同步数据库隔离范围与日志身份，代理会话仅拥有目标用户权限。
 func WithPrincipal(ctx context.Context, p Principal) context.Context {
@@ -34,4 +36,15 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 func PrincipalFromContext(ctx context.Context) (Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	return p, ok
+}
+
+// WithTokenExpiry 在请求上下文中记录访问令牌过期时间，供 SSE 等长连接绑定生命周期。
+func WithTokenExpiry(ctx context.Context, exp time.Time) context.Context {
+	return context.WithValue(ctx, tokenExpiryKey{}, exp)
+}
+
+// TokenExpiryFromContext 提取当前访问令牌过期时间。
+func TokenExpiryFromContext(ctx context.Context) (time.Time, bool) {
+	exp, ok := ctx.Value(tokenExpiryKey{}).(time.Time)
+	return exp, ok && !exp.IsZero()
 }
