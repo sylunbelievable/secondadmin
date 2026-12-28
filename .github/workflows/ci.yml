@@ -97,6 +97,8 @@ jobs:
       TEST_REDIS_ADDR: 127.0.0.1:6379
       AUTH_TEST_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/auth_test?sslmode=disable
       AUTH_TEST_REDIS: 127.0.0.1:6379
+      DEPT_TEST_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/dept_test?sslmode=disable
+      USER_TEST_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/user_test?sslmode=disable
       SYSTEM_TEST_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/system_modules_test?sslmode=disable
       SYSTEM_TEST_APP_DSN: postgres://system_test:test@127.0.0.1:5432/system_modules_test?sslmode=disable
       TEST_FILE_ADMIN_DSN: postgres://secondadmin:secondadmin@127.0.0.1:5432/files?sslmode=disable
@@ -119,6 +121,8 @@ jobs:
         run: |
           psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE ROLE file_app LOGIN PASSWORD 'test'"
           psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE auth_test"
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE dept_test"
+          psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE user_test"
           psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE system_modules_test"
           psql "$TEST_PG_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE files"
           psql "$TEST_FILE_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "
