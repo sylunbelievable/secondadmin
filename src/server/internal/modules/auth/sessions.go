@@ -52,7 +52,7 @@ func (s *Service) RegisterSessionAdminRoutes(r *httpapi.Registry) error {
 }
 
 const (
-	maxSessionPageSize   = 100
+	maxSessionPageSize   = 200
 	maxSessionScanWindow = 2000
 )
 
@@ -76,7 +76,7 @@ func (s *Service) listSessions(ctx context.Context, in sessionQuery) (system.Pag
 	if in.PageSize == 0 {
 		in.PageSize = 20
 	}
-	if in.Page < 1 || in.Page > 1000 || in.PageSize < 1 || in.PageSize > maxSessionPageSize {
+	if in.Page < 1 || in.Page > 1e9 || in.PageSize < 1 || in.PageSize > maxSessionPageSize {
 		return out, system.Invalid("分页参数无效")
 	}
 	kw := normalize(in.Keyword)
@@ -103,17 +103,111 @@ func (s *Service) userSessions(ctx context.Context, p Principal, uid uint64, kw 
 	return items, err
 }
 
+// backfillLegacyTenantSessions 在升级后分批有界回填仅存于旧 SET 索引中的存活会话，确保升级后存量会话立即可见。
+func (s *Service) backfillLegacyTenantSessions(ctx context.Context, tid uint64) error {
+	k := keys(Principal{TenantID: tid, UserID: 0})
+	setKey, zsetKey := k[2], k[3]
+	pipe := s.rdb.Pipeline()
+	scardCmd := pipe.SCard(ctx, setKey)
+	zcardCmd := pipe.ZCard(ctx, zsetKey)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return err
+	}
+	if scardCmd.Val() <= zcardCmd.Val() {
+		return nil
+	}
+	ttl := time.Duration(s.indexTTL()) * time.Second
+	var scanCursor uint64
+	scanned := 0
+	for scanned < maxSessionScanWindow {
+		members, next, err := s.rdb.SScan(ctx, setKey, scanCursor, "", 256).Result()
+		if err != nil {
+			return err
+		}
+		if len(members) > 0 {
+			scanned += len(members)
+			scorePipe := s.rdb.Pipeline()
+			scoreCmds := make([]*redis.FloatCmd, len(members))
+			for i, member := range members {
+				scoreCmds[i] = scorePipe.ZScore(ctx, zsetKey, member)
+			}
+			_, _ = scorePipe.Exec(ctx)
+
+			type missing struct {
+				member string
+				owner  Principal
+				hash   *redis.MapStringStringCmd
+			}
+			var toLoad []missing
+			loadPipe := s.rdb.Pipeline()
+			for i, member := range members {
+				if scoreCmds[i].Err() == nil {
+					continue
+				}
+				raw, sid, ok := strings.Cut(member, ":")
+				uid, err := strconv.ParseUint(raw, 10, 64)
+				if !ok || err != nil || uid == 0 || sid == "" {
+					continue
+				}
+				owner := Principal{TenantID: tid, UserID: uid, SessionID: sid}
+				toLoad = append(toLoad, missing{member: member, owner: owner, hash: loadPipe.HGetAll(ctx, keys(owner)[0])})
+			}
+			if len(toLoad) > 0 {
+				if _, err := loadPipe.Exec(ctx); err != nil {
+					return err
+				}
+				writePipe := s.rdb.Pipeline()
+				added := false
+				for _, item := range toLoad {
+					m := item.hash.Val()
+					if len(m) == 0 {
+						okeys := keys(item.owner)
+						writePipe.SRem(ctx, setKey, item.member)
+						writePipe.ZRem(ctx, okeys[1], item.owner.SessionID)
+						continue
+					}
+					if m["tenant_id"] != decimal(tid) || m["user_id"] != decimal(item.owner.UserID) {
+						continue
+					}
+					seen, err := strconv.ParseInt(m["last_seen_at"], 10, 64)
+					if err != nil {
+						seen, _ = strconv.ParseInt(m["created_at"], 10, 64)
+					}
+					writePipe.ZAddNX(ctx, zsetKey, redis.Z{Score: float64(seen), Member: item.member})
+					added = true
+				}
+				if added {
+					writePipe.Expire(ctx, zsetKey, ttl)
+				}
+				if writePipe.Len() > 0 {
+					if _, err := writePipe.Exec(ctx); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		scanCursor = next
+		if scanCursor == 0 {
+			break
+		}
+	}
+	return nil
+}
+
 // tenantSessionsPage 基于按活跃时间排序的租户 ZSET 有界分页，避免加载和排序全租户会话。
 func (s *Service) tenantSessionsPage(ctx context.Context, p Principal, kw string, page, pageSize int) (system.Page[SessionInfo], error) {
 	out := system.Page[SessionInfo]{Items: []SessionInfo{}, Page: page, PageSize: pageSize}
+	if err := s.backfillLegacyTenantSessions(ctx, p.TenantID); err != nil {
+		return out, err
+	}
 	zsetKey := keys(Principal{TenantID: p.TenantID, UserID: 0})[3]
 	if kw == "" {
 		zcard, err := s.rdb.ZCard(ctx, zsetKey).Result()
 		if err != nil {
 			return out, err
 		}
-		offset := int64((page - 1) * pageSize)
-		if offset >= zcard || offset >= maxSessionScanWindow {
+		offset := int64(page-1) * int64(pageSize)
+		if offset >= zcard {
 			out.Total = zcard
 			return out, nil
 		}
@@ -149,8 +243,8 @@ func (s *Service) tenantSessionsPage(ctx context.Context, p Principal, kw string
 		return out, nil
 	}
 
-	// 关键字筛选限定扫描最近活跃的有界窗口，避免大租户触发全量内存膨胀。
-	var matched []SessionInfo
+	// 关键字筛选限定扫描最近活跃的有界窗口，避免大租户触发全量内存膨胀；显式非空切片确保 JSON 返回 [] 而非 null。
+	matched := []SessionInfo{}
 	var scanned int64
 	const batchSize = int64(256)
 	for offset := int64(0); scanned < maxSessionScanWindow; {

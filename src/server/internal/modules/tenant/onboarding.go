@@ -55,8 +55,8 @@ func (in createTenantInput) adminHash() ([]byte, error) {
 	if in.AdminUsername == "" && in.AdminPassword == "" {
 		return nil, nil
 	}
-	if in.AdminUsername == "" || utf8.RuneCountInString(in.AdminUsername) > 128 || strings.ContainsFunc(in.AdminUsername, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return nil, system.Invalid("管理员用户名须为 1 至 128 个字符，不能包含空白或控制字符")
+	if in.AdminUsername == "" || len(in.AdminUsername) > 128 || strings.ContainsFunc(in.AdminUsername, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return nil, system.Invalid("管理员用户名须为 1 至 128 字节，不能包含空白或控制字符")
 	}
 	if utf8.RuneCountInString(in.AdminPassword) < 12 || len(in.AdminPassword) > 72 {
 		return nil, system.Invalid("管理员密码至少十二个字符且最多七十二字节")

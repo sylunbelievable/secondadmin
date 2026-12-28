@@ -31,7 +31,8 @@ func TestAdminValidation(t *testing.T) {
 	const password = "abcdefghijkl"
 	for _, in := range []createTenantInput{
 		{AdminUsername: "a"}, {AdminPassword: password}, {AdminUsername: "a b", AdminPassword: password},
-		{AdminUsername: "a\x01", AdminPassword: password}, {AdminUsername: strings.Repeat("人", 129), AdminPassword: password},
+		{AdminUsername: "a\x01", AdminPassword: password}, {AdminUsername: strings.Repeat("人", 43), AdminPassword: password},
+		{AdminUsername: strings.Repeat("人", 129), AdminPassword: password},
 		{AdminUsername: "a", AdminPassword: strings.Repeat("密", 11)}, {AdminUsername: "a", AdminPassword: strings.Repeat("密", 25)},
 	} {
 		if _, err := in.adminHash(); err == nil {

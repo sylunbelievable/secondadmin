@@ -10,7 +10,10 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 )
 
-const maxLoginUsernameBytes = 128
+const (
+	maxLoginUsernameRunes = 128
+	maxLoginUsernameBytes = 512
+)
 
 // SetLockoutPolicy 在启动阶段设置失败阈值和计数、锁定时长。
 func (s *Service) SetLockoutPolicy(maxFailures int, window time.Duration) {

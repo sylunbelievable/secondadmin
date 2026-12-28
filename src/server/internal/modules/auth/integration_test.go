@@ -478,6 +478,43 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 			if indexedPage.Total != 2 || len(indexedPage.Items) != 1 || r.ZCard(ctx, prefix+"sessions:by_seen").Val() != 2 {
 				t.Fatal("租户索引分页或过期清理失败", indexedPage.Total, len(indexedPage.Items))
 			}
+			// 验证升级前仅存在于旧 SET 中的存量会话在缺失 by_seen 索引时自动有界回填可见。
+			check(t, r.Del(ctx, prefix+"sessions:by_seen").Err())
+			backfilled := call(200, "GET sessions?page=1&pageSize=10", "", current.AccessToken)
+			if backfilled.Total != 2 || len(backfilled.Items) != 2 || r.ZCard(ctx, prefix+"sessions:by_seen").Val() != 2 {
+				t.Fatalf("升级存量会话回填失败: total=%d len=%d", backfilled.Total, len(backfilled.Items))
+			}
+			// 验证关键字未命中时 JSON items 必为 [] 而非 null。
+			missReq := httptest.NewRequest("GET", "/api/v1/sessions?keyword=no-such-session-match", nil)
+			missReq.Header.Set("Authorization", "Bearer "+current.AccessToken)
+			missW := httptest.NewRecorder()
+			h.ServeHTTP(missW, missReq)
+			if missW.Code != 200 || !strings.Contains(missW.Body.String(), `"items":[]`) {
+				t.Fatalf("关键字未命中应返回空数组而非 null: %d %s", missW.Code, missW.Body.String())
+			}
+			// 验证超过 2000 名的深页查询仍可正常读取（仅限制单次扫描工作量，不截断排名）。
+			zpipe := r.Pipeline()
+			baseScore := float64(time.Now().Unix() + 1000)
+			for i := range 2005 {
+				zpipe.ZAdd(ctx, prefix+"sessions:by_seen", redis.Z{Score: baseScore + float64(i), Member: fmt.Sprintf("999999:synthetic-%d", i)})
+			}
+			_, err := zpipe.Exec(ctx)
+			check(t, err)
+			deepPage := call(200, "GET sessions?page=101&pageSize=20", "", current.AccessToken)
+			if len(deepPage.Items) == 0 {
+				t.Fatalf("深页（>2000）不应隐藏真实会话: total=%d len=%d", deepPage.Total, len(deepPage.Items))
+			}
+			// 清理合成占位成员并重建干净索引。
+			check(t, r.ZRemRangeByScore(ctx, prefix+"sessions:by_seen", fmt.Sprintf("%f", baseScore), "+inf").Err())
+			// 验证既有 43 个中文字符（129 字节、<=128 字符）的存量账号仍可正常登录。
+			longName := strings.Repeat("中", 43)
+			longUID := ids.Next()
+			exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,?,?)", longUID, tid, longName, string(hash))
+			longLogin := call(200, login, fmt.Sprintf(`{"tenantCode":"%s","username":"%s","password":"password"}`, code, longName), "")
+			call(204, "POST auth/logout", "", longLogin.AccessToken)
+			exec("DELETE FROM sys_login_logs WHERE tenant_id=? AND user_id=?", tid, longUID)
+			exec("DELETE FROM sys_users WHERE tenant_id=? AND id=?", tid, longUID)
+
 			page := call(200, fmt.Sprintf("GET sessions?keyword=OtHeR&pageSize=1&userId=%d", other), "", current.AccessToken)
 			if page.Total != 2 || len(page.Items) != 1 || page.Items[0].SessionID != current.Principal.SessionID || r.ZCard(ctx, key).Val() != 2 || r.SCard(ctx, prefix+"sessions").Val() != 2 {
 				t.Fatal("分页或过期清理失败", page.Total)

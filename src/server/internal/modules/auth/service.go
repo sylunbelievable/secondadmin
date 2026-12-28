@@ -176,7 +176,7 @@ func matches(a account, pw string) bool {
 func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Tokens, error) {
 	r := exchangeFrom(ctx).request
 	name := strings.TrimSpace(in.Username)
-	if name == "" || len(name) > maxLoginUsernameBytes {
+	if name == "" || utf8.RuneCountInString(name) > maxLoginUsernameRunes || len(name) > maxLoginUsernameBytes {
 		return Tokens{}, apperr.Unauthorized("")
 	}
 	var tid uint64
