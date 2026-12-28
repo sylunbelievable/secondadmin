@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"gorm.io/gorm"
+
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 )
@@ -121,10 +123,20 @@ func (s *Service) logout(ctx context.Context, _ struct{}) error {
 	return s.RevokeSession(ctx, p)
 }
 
-func me(ctx context.Context) (identity, error) {
+func (s *Service) me(ctx context.Context) (identity, error) {
 	v, ok := ctx.Value(identityKey{}).(identity)
 	if !ok {
 		return identity{}, apperr.Unauthorized("")
+	}
+	// 仅在读取资料时生成短期链接，普通鉴权无需访问存储。
+	if v.Avatar.Type == "image" && s.provider != nil && v.Principal.TenantID != 0 {
+		err := s.transaction(ctx, v.Principal.TenantID, func(tx *gorm.DB) error {
+			v.AvatarURL = ResolveAvatarURL(ctx, tx, s.provider, v.Principal.TenantID, v.Avatar)
+			return nil
+		})
+		if err != nil {
+			v.AvatarURL = ""
+		}
 	}
 	return v, nil
 }
@@ -149,14 +161,16 @@ func (s *Service) RegisterRoutes(r *httpapi.Registry) error {
 		return httpapi.Operation{ID: id, Method: method, Path: "/api/v1/" + path, Access: access, Tags: []string{"auth"}}
 	}
 	return errors.Join(
+		httpapi.Handle(r, op("authUpdateProfile", "PATCH", "auth/profile", httpapi.AccessAccount), s.updateProfile),
+		httpapi.Handle(r, op("platformUpdateProfile", "PATCH", "platform/auth/profile", httpapi.AccessPlatformAdmin), s.updateProfile),
 		httpapi.Handle(r, op("authLogin", "POST", "auth/login", httpapi.AccessPublic), func(ctx context.Context, in loginInput) (Tokens, error) { return s.login(ctx, in, false) }),
 		httpapi.Handle(r, op("authRefresh", "POST", "auth/refresh", httpapi.AccessPublic), s.refresh),
 		httpapi.HandleNoOutput(r, op("authLogout", "POST", "auth/logout", httpapi.AccessAccount), s.logout),
-		httpapi.HandleNoInput(r, op("authMe", "GET", "auth/me", httpapi.AccessAccount), me),
+		httpapi.HandleNoInput(r, op("authMe", "GET", "auth/me", httpapi.AccessAccount), s.me),
 		httpapi.HandleNoOutput(r, op("authChangePassword", "POST", "auth/change-password", httpapi.AccessAccount), s.changePassword),
 		httpapi.Handle(r, op("platformLogin", "POST", "platform/auth/login", httpapi.AccessPublic), func(ctx context.Context, in loginInput) (Tokens, error) { return s.login(ctx, in, true) }),
 		httpapi.HandleNoOutput(r, op("platformLogout", "POST", "platform/auth/logout", httpapi.AccessPlatformAdmin), s.logout),
-		httpapi.HandleNoInput(r, op("platformMe", "GET", "platform/auth/me", httpapi.AccessPlatformAdmin), me),
+		httpapi.HandleNoInput(r, op("platformMe", "GET", "platform/auth/me", httpapi.AccessPlatformAdmin), s.me),
 		httpapi.Handle(r, op("platformImpersonate", "POST", "platform/impersonations", httpapi.AccessPlatformAdmin), s.impersonate),
 	)
 }

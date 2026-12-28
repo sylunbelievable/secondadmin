@@ -1,8 +1,13 @@
 package auth_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +24,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/user"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 )
 
@@ -52,6 +58,10 @@ func TestAuthParity(t *testing.T) {
 }
 
 type result struct {
+	DisplayName string
+	Avatar      auth.Avatar
+	AvatarURL   string
+	Items       []result
 	auth.Tokens
 	ID            string         `json:"id"`
 	Code          string         `json:"code"`
@@ -81,11 +91,21 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	exec("INSERT INTO sys_platform_admins(id,username,password_hash) VALUES(?,?,?)", aid, code, string(hash))
 	cfg := config.Auth{JWTSecret: strings.Repeat("a", 32), AccessTokenTTL: time.Minute, RefreshTokenTTL: time.Hour, ImpersonationTTL: 30 * time.Second, MaxDevices: 3, TrustedTenantDomains: map[string]string{"ACME.TEST": code}}
 	s := auth.NewService(cfg, d, r, ids)
+	var provider storage.Provider
+	var signer *avatarSigner
+	if endpoint := os.Getenv("TEST_FILE_ENDPOINT"); endpoint != "" {
+		p, err := storage.NewS3Provider(config.Storage{Endpoint: endpoint, Region: "us-east-1", Bucket: "auth-avatars", UsePathStyle: true, AccessKey: "minioadmin", SecretKey: "minioadmin"})
+		check(t, err)
+		check(t, p.EnsureBucket(ctx))
+		signer = &avatarSigner{Provider: p}
+		provider = signer
+		s.SetStorage(provider)
+	}
 	reg := httpapi.NewRegistry()
 	reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{s.TenantAuthMiddleware()}
 	reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{s.PlatformAuthMiddleware()}
 	reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{s.TenantAuthMiddleware()}
-	check(t, user.Register(reg, d, ids, nil))
+	check(t, user.Register(reg, d, ids, nil, provider))
 	check(t, s.RegisterRoutes(reg))
 	check(t, tenant.NewService(d, ids, s).RegisterRoutes(reg))
 	build, err := httpapi.SelectEngine(engine)
@@ -150,6 +170,88 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		request(403, change, password, "", first.Cookies, csrf, "")
 		request(403, refresh, "", "", first.Cookies, csrf, "")
 	}
+	const profile = "PATCH auth/profile"
+	const icon = `{"displayName":"小林","avatar":{"type":"icon","icon":"RocketOutlined","color":"#abc123","bgColor":"#def456","text":"无"}}`
+	const text = `{"avatar":{"type":"text","text":" 林🌱 ","icon":"无"}}`
+	for _, bad := range []string{
+		`{"type":"other"}`, `{"type":"icon","icon":"BadOutlined"}`, `{"type":"icon","icon":"UserOutlined","color":"#abc"}`,
+		`{"type":"text","text":"三字符"}`, `{"type":"text","text":"a\u0001"}`, `{"type":"text","text":" " }`,
+		`{"type":"text","text":"字","bgColor":"#zzzzzz"}`, `{"type":"image","fileId":"0"}`,
+	} {
+		call(400, profile, `{"avatar":`+bad+"}", first.AccessToken)
+	}
+	verifyProfile := func(path, read, token string) {
+		t.Helper()
+		got := call(200, path, icon, token)
+		if got.DisplayName != "小林" || got.Avatar != (auth.Avatar{Type: "icon", Icon: "RocketOutlined", Color: "#ABC123", BgColor: "#DEF456"}) {
+			t.Fatal("图标头像更新错误", got.Avatar)
+		}
+		got = call(200, path, text, token)
+		if got.Avatar != (auth.Avatar{Type: "text", Text: "林🌱"}) || got.DisplayName != "小林" || call(200, read, "", token).Avatar != got.Avatar {
+			t.Fatal("文字头像更新错误", got.Avatar)
+		}
+		if call(200, path, `{"avatar":{}}`, token).Avatar != (auth.Avatar{}) {
+			t.Fatal("恢复默认头像失败")
+		}
+	}
+	verifyProfile(profile, me, first.AccessToken)
+	t.Run("图片头像", func(t *testing.T) {
+		if provider == nil {
+			t.Skip("需要 TEST_FILE_ENDPOINT 指向临时对象存储")
+		}
+		var buf bytes.Buffer
+		check(t, png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))))
+		file, svg, cross, other, owner := ids.Next(), ids.Next(), ids.Next(), ids.Next(), ids.Next()
+		key := fmt.Sprintf("tenant/%d/avatar/%d.png", tid, file)
+		meta, err := provider.Put(ctx, key, bytes.NewReader(buf.Bytes()), storage.Meta{ContentType: "image/png", Size: int64(buf.Len())})
+		check(t, err)
+		defer func() { check(t, provider.DeleteAllVersions(ctx, provider.Bucket(), key)) }()
+		exec("INSERT INTO sys_tenants(id,code,name) VALUES(?,?,'其他')", other, fmt.Sprint(other))
+		exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'user','')", owner, other)
+		insert := func(id, tenant, user uint64, mime, object string) {
+			exec(`INSERT INTO sys_files(id,tenant_id,owner_id,provider,bucket,object_key,version_id,expected_size,mime_type,status) VALUES(?,?,?,'s3',?,?,?,?,?,'ready')`, id, tenant, user, provider.Bucket(), object, meta.VersionID, buf.Len(), mime)
+		}
+		insert(file, tid, uid, "image/png", key)
+		insert(svg, tid, uid, "image/svg+xml", key+".svg")
+		insert(cross, other, owner, "image/png", key+".other")
+		body := func(id uint64) string {
+			return fmt.Sprintf(`{"avatar":{"type":"image","fileId":"%d","color":"#abc123"}}`, id)
+		}
+		call(400, profile, body(svg), first.AccessToken)
+		call(400, profile, body(cross), first.AccessToken)
+		got := call(200, profile, body(file), first.AccessToken)
+		if got.Avatar != (auth.Avatar{Type: "image", FileID: fmt.Sprint(file)}) || !strings.Contains(got.AvatarURL, "X-Amz-Expires=900") {
+			t.Fatal("签名头像错误")
+		}
+		resp, err := http.Get(got.AvatarURL)
+		check(t, err)
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		check(t, err)
+		if resp.StatusCode != 200 || !bytes.Equal(data, buf.Bytes()) {
+			t.Fatal("签名下载错误")
+		}
+		page := call(200, "GET users", "", first.AccessToken)
+		if len(page.Items) != 1 {
+			t.Fatal("用户列表数量错误")
+		}
+		for _, v := range []result{call(200, me, "", first.AccessToken), call(200, fmt.Sprint("GET users/", uid), "", first.AccessToken), page.Items[0]} {
+			if v.Avatar != got.Avatar || v.AvatarURL == "" {
+				t.Fatal("用户头像缺失")
+			}
+		}
+		signer.fail = true
+		if call(200, me, "", first.AccessToken).AvatarURL != "" || call(200, "GET users", "", first.AccessToken).Items[0].AvatarURL != "" {
+			t.Fatal("签名失败时未降级")
+		}
+		signer.fail = false
+		exec("UPDATE sys_files SET deleted_at=now() WHERE id=?", file)
+		call(400, profile, body(file), first.AccessToken)
+		if call(200, me, "", first.AccessToken).AvatarURL != "" {
+			t.Fatal("已删除头像仍有签名")
+		}
+		call(200, profile, `{"avatar":{}}`, first.AccessToken)
+	})
 	prefix := fmt.Sprintf("auth:t:%d:", tid)
 	zset := fmt.Sprintf("%suser:%d:sessions", prefix, uid)
 	for _, key := range []string{zset, prefix + "sessions"} {
@@ -195,6 +297,8 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	admin := call(200, "POST platform/auth/login", fmt.Sprintf(`{"username":"%s","password":"password"}`, code), "")
 	token := admin.AccessToken
 	call(200, "GET platform/auth/me", "", token)
+	verifyProfile("PATCH platform/auth/profile", "GET platform/auth/me", token)
+	call(400, "PATCH platform/auth/profile", `{"avatar":{"type":"image","fileId":"1"}}`, token)
 	call(403, me, "", token)
 	const imp = "POST platform/impersonations"
 	input := fmt.Sprintf(`{"targetTenantId":"%d","targetUserId":"%d","password":"password","reason":"support"}`, tid, uid)
@@ -208,6 +312,7 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(200, me, "", proxy.AccessToken)
 	call(403, refresh, fmt.Sprintf(`{"refreshToken":"%s"}`, proxy.AccessToken), "")
 	call(403, change, password, proxy.AccessToken)
+	call(403, profile, icon, proxy.AccessToken)
 	resetPath := fmt.Sprintf("POST users/%d/reset-password", uid)
 	const resetBody = `{"password":"new-password"}`
 	call(403, resetPath, resetBody, proxy.AccessToken)
@@ -307,7 +412,7 @@ func TestAuthDefaultConfigNonOwnerRLS(t *testing.T) {
 		_ = sql.Exec("DROP ROLE " + role).Error
 	}()
 	check(t, sql.Exec("GRANT USAGE ON SCHEMA public TO "+role).Error)
-	check(t, sql.Exec("GRANT SELECT, INSERT, UPDATE ON sys_tenants, sys_users, sys_user_roles, sys_login_logs TO "+role).Error)
+	check(t, sql.Exec("GRANT SELECT, INSERT, UPDATE ON sys_tenants, sys_users, sys_user_roles, sys_login_logs, sys_departments TO "+role).Error)
 	check(t, sql.Exec("INSERT INTO sys_tenants(id,code,name) VALUES(?,?,?)", tid, code, "RLS Tenant").Error)
 	check(t, sql.Exec("INSERT INTO sys_users(id,tenant_id,username,password_hash) VALUES(?,?,'alice',?)", uid, tid, string(hash)).Error)
 
@@ -365,5 +470,40 @@ func TestAuthDefaultConfigNonOwnerRLS(t *testing.T) {
 	}
 	if w := do("PATCH", fmt.Sprintf("users/%d", uid), `{"displayName":"Alice Updated"}`, loginRes.Data.AccessToken); w.Code != 200 {
 		t.Fatalf("默认配置 NOBYPASSRLS 租户 CRUD 更新失败: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// 仅在同步请求之间切换签名故障，验证对象存储不可用时仍可读取用户资料。
+type avatarSigner struct {
+	storage.Provider
+	fail bool
+}
+
+// PresignGet 按测试场景模拟签名失败，其余请求使用真实存储。
+func (p *avatarSigner) PresignGet(ctx context.Context, ref storage.Ref, opts storage.PresignOptions) (storage.SignedURL, error) {
+	if p.fail {
+		return storage.SignedURL{}, fmt.Errorf("模拟签名失败")
+	}
+	return p.Provider.PresignGet(ctx, ref, opts)
+}
+
+// TestAvatarModes 验证白名单完整性、模式切换和非法输入。
+func TestAvatarModes(t *testing.T) {
+	seen := map[string]bool{}
+	for _, icon := range auth.AllowedAvatarIcons() {
+		a, err := auth.ValidateAvatar(auth.Avatar{Type: "icon", Icon: icon, FileID: "1", Text: "林"}, false)
+		check(t, err)
+		if a != (auth.Avatar{Type: "icon", Icon: icon}) {
+			t.Fatal(a)
+		}
+		seen[icon] = true
+	}
+	if len(seen) != 24 {
+		t.Fatal("图标数量不符")
+	}
+	for _, a := range []auth.Avatar{{Text: "林"}, {Type: "text", Text: "林\n"}, {Type: "image", FileID: "1"}, {Type: "icon", Icon: "useroutlined"}} {
+		if _, err := auth.ValidateAvatar(a, false); err == nil {
+			t.Fatal(a)
+		}
 	}
 }

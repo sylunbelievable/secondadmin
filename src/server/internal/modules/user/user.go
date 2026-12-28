@@ -3,6 +3,8 @@ package user
 import (
 	"context"
 	"errors"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -18,17 +20,23 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/validate"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
 )
 
 type service struct {
 	system.Store
-	revoker SessionRevoker
+	revoker  SessionRevoker
+	provider storage.Provider
 }
 
 // Register 注册用户路由，权限由统一注册表校验。
-func Register(r *httpapi.Registry, d *db.DB, ids *idgen.Generator, revoker SessionRevoker) error {
+func Register(r *httpapi.Registry, d *db.DB, ids *idgen.Generator, revoker SessionRevoker, providers ...storage.Provider) error {
 	s := service{Store: system.Store{DB: d, IDs: ids}, revoker: revoker}
+	if len(providers) > 0 {
+		s.provider = providers[0]
+	}
 	return errors.Join(
 		httpapi.Handle(r, httpapi.Operation{ID: "userList", Method: "GET", Path: "/api/v1/users", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.list),
 		httpapi.Handle(r, httpapi.Operation{ID: "userCreate", Method: "POST", Path: "/api/v1/users", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.create),
@@ -46,16 +54,22 @@ type SessionRevoker interface {
 }
 
 type userRecord struct {
-	ID          uint64   `json:"id,string"`
-	Username    string   `json:"username"`
-	DisplayName string   `json:"displayName"`
-	Email       string   `json:"email"`
-	Phone       string   `json:"phone"`
-	Status      int      `json:"status"`
-	RoleIDs     []string `json:"roleIds" gorm:"-"`
+	DeptID      *uint64     `json:"deptId,string"`
+	DeptName    string      `json:"deptName"`
+	Avatar      auth.Avatar `json:"avatar" gorm:"serializer:json"`
+	AvatarURL   string      `json:"avatarUrl,omitempty" gorm:"-"`
+	ID          uint64      `json:"id,string"`
+	Username    string      `json:"username"`
+	DisplayName string      `json:"displayName"`
+	Email       string      `json:"email"`
+	Phone       string      `json:"phone"`
+	Status      int         `json:"status"`
+	RoleIDs     []string    `json:"roleIds" gorm:"-"`
 }
 
 type changes struct {
+	// 空字符串解除部门归属，省略则保留。
+	DeptID      *string `json:"deptId,omitempty"`
 	DisplayName *string `json:"displayName"`
 	Email       *string `json:"email"`
 	Phone       *string `json:"phone"`
@@ -88,7 +102,20 @@ type setRoles struct {
 	RoleIDs []string `json:"roleIds" required:"true"`
 }
 
-func (v *userRecord) apply(in changes) error {
+func (v *userRecord) apply(tx *gorm.DB, in changes) error {
+	if in.DeptID != nil {
+		v.DeptID = nil
+		if *in.DeptID != "" {
+			id, err := strconv.ParseUint(*in.DeptID, 10, 63)
+			if err != nil || id == 0 {
+				return validate.New().Add("deptId", "部门编号无效").Err()
+			}
+			if err := system.Verify(system.Table(tx, "sys_departments"), []uint64{id}); err != nil {
+				return err
+			}
+			v.DeptID = &id
+		}
+	}
 	system.Assign(&v.DisplayName, in.DisplayName)
 	system.Assign(&v.Email, in.Email)
 	system.Assign(&v.Phone, in.Phone)
@@ -98,10 +125,11 @@ func (v *userRecord) apply(in changes) error {
 
 func users(tx *gorm.DB) *gorm.DB { return system.Table(tx, "sys_users") }
 
-const columns = "id,username,display_name,email,phone,status"
+const columns = `id,username,display_name,email,phone,status,dept_id,avatar,
+COALESCE((SELECT name FROM sys_departments d WHERE d.tenant_id=sys_users.tenant_id AND d.id=sys_users.dept_id),'') AS dept_name`
 
-// 只加载本页用户在当前租户的角色，不将密码散列读入响应对象。
-func loadRoles(tx *gorm.DB, items []userRecord) error {
+// 只为当前页用户解析头像和加载角色，不将密码散列读入响应对象。
+func (s service) enrich(tx *gorm.DB, tid uint64, items []userRecord) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -109,6 +137,7 @@ func loadRoles(tx *gorm.DB, items []userRecord) error {
 	ids := make([]uint64, 0, len(items))
 	for i := range items {
 		v := &items[i]
+		v.AvatarURL = auth.ResolveAvatarURL(tx.Statement.Context, tx, s.provider, tid, v.Avatar)
 		v.RoleIDs = []string{}
 		index[v.ID] = v
 		ids = append(ids, v.ID)
@@ -127,23 +156,57 @@ func loadRoles(tx *gorm.DB, items []userRecord) error {
 	return nil
 }
 
-func (s service) list(ctx context.Context, in system.Filter) (out system.Page[userRecord], err error) {
-	err = s.Tenant(ctx, func(tx *gorm.DB, _ uint64) error {
+type filter struct {
+	system.Filter
+	DeptID          uint64 `query:"deptId"`
+	IncludeSubDepts *bool  `query:"includeSubDepts"`
+}
+
+// 默认包含全部下级部门；不可见的目标部门与不存在的部门均返回空页。
+func (in filter) departments(tx, q *gorm.DB) (*gorm.DB, error) {
+	if in.DeptID == 0 {
+		return q, nil
+	}
+	if in.DeptID > math.MaxInt64 {
+		return q.Where("false"), nil
+	}
+	var dept struct{ Ancestors string }
+	err := system.Table(tx, "sys_departments").Select("ancestors").Take(&dept, "id=?", in.DeptID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return q.Where("false"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if in.IncludeSubDepts != nil && !*in.IncludeSubDepts {
+		return q.Where("dept_id=?", in.DeptID), nil
+	}
+	prefix := dept.Ancestors + "/" + strconv.FormatUint(in.DeptID, 10)
+	sub := system.Table(tx, "sys_departments").Select("id").Where("(id=? OR ancestors=? OR ancestors LIKE ?)", in.DeptID, prefix, prefix+"/%")
+	return q.Where("dept_id IN (?)", sub), nil
+}
+
+func (s service) list(ctx context.Context, in filter) (out system.Page[userRecord], err error) {
+	err = s.Tenant(ctx, func(tx *gorm.DB, tid uint64) error {
 		q := in.Apply(users(tx).Select(columns), "concat_ws(' ',username,display_name,email,phone)")
+		q, err := in.departments(tx, q)
+		if err != nil {
+			return err
+		}
 		if err := system.List(q, in.Pagination, "id", &out); err != nil {
 			return err
 		}
-		return loadRoles(tx, out.Items)
+		return s.enrich(tx, tid, out.Items)
 	})
 	return
 }
 
-func detail(tx *gorm.DB, id uint64, out *userRecord) error {
+func (s service) load(tx *gorm.DB, tid, id uint64, out *userRecord) error {
 	if err := users(tx).Select(columns).Take(out, "id=?", id).Error; err != nil {
 		return err
 	}
 	items := []userRecord{*out}
-	if err := loadRoles(tx, items); err != nil {
+	if err := s.enrich(tx, tid, items); err != nil {
 		return err
 	}
 	*out = items[0]
@@ -151,7 +214,7 @@ func detail(tx *gorm.DB, id uint64, out *userRecord) error {
 }
 
 func (s service) detail(ctx context.Context, k system.Key) (out userRecord, err error) {
-	err = s.Tenant(ctx, func(tx *gorm.DB, _ uint64) error { return detail(tx, k.ID, &out) })
+	err = s.Tenant(ctx, func(tx *gorm.DB, tid uint64) error { return s.load(tx, tid, k.ID, &out) })
 	return
 }
 
@@ -176,19 +239,18 @@ func (s service) create(ctx context.Context, in create) (out userRecord, err err
 			return system.Invalid("用户名无效")
 		}
 		out = userRecord{ID: s.IDs.Next(), Username: in.Username, Status: 1, RoleIDs: []string{}}
-		if err := out.apply(in.changes); err != nil {
+		if err := out.apply(tx, in.changes); err != nil {
 			return err
 		}
-		if err := users(tx).Create(map[string]any{"id": out.ID, "tenant_id": tid, "username": out.Username, "password_hash": h, "display_name": out.DisplayName, "phone": out.Phone, "email": out.Email, "status": out.Status}).Error; err != nil {
+		if err := users(tx).Create(map[string]any{"id": out.ID, "tenant_id": tid, "dept_id": out.DeptID, "username": out.Username, "password_hash": h, "display_name": out.DisplayName, "phone": out.Phone, "email": out.Email, "status": out.Status}).Error; err != nil {
 			return err
 		}
 		if in.RoleIDs != nil {
 			if err := replace(tx, tid, out.ID, in.RoleIDs); err != nil {
 				return err
 			}
-			return detail(tx, out.ID, &out)
 		}
-		return nil
+		return s.load(tx, tid, out.ID, &out)
 	})
 	return
 }
@@ -239,23 +301,23 @@ func (s service) revoke(ctx context.Context, id uint64) error {
 
 func (s service) patch(ctx context.Context, in patch) (out userRecord, err error) {
 	disabled := false
-	err = s.Tenant(ctx, func(tx *gorm.DB, _ uint64) error {
-		if err := users(tx).Select(columns).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&out, "id=?", in.ID).Error; err != nil {
+	err = s.Tenant(ctx, func(tx *gorm.DB, tid uint64) error {
+		if err := users(tx).Select("id,display_name,email,phone,status,dept_id").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Take(&out, "id=?", in.ID).Error; err != nil {
 			return err
 		}
 		old := out.Status
-		if err := out.apply(in.changes); err != nil {
+		if err := out.apply(tx, in.changes); err != nil {
 			return err
 		}
 		disabled = old == 1 && out.Status != 1
-		updates := map[string]any{"display_name": out.DisplayName, "email": out.Email, "phone": out.Phone, "status": out.Status, "updated_at": gorm.Expr("now()")}
+		updates := map[string]any{"dept_id": out.DeptID, "display_name": out.DisplayName, "email": out.Email, "phone": out.Phone, "status": out.Status, "updated_at": gorm.Expr("now()")}
 		if disabled {
 			updates["session_version"] = gorm.Expr("session_version + 1")
 		}
 		if err := users(tx).Where("id=?", in.ID).Updates(updates).Error; err != nil {
 			return err
 		}
-		return detail(tx, in.ID, &out)
+		return s.load(tx, tid, in.ID, &out)
 	})
 	if err == nil && disabled {
 		err = s.revoke(ctx, in.ID)
