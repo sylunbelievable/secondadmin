@@ -2,12 +2,15 @@ package auth
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 )
+
+const maxLoginUsernameBytes = 128
 
 // SetLockoutPolicy 在启动阶段设置失败阈值和计数、锁定时长。
 func (s *Service) SetLockoutPolicy(maxFailures int, window time.Duration) {
@@ -16,11 +19,13 @@ func (s *Service) SetLockoutPolicy(maxFailures int, window time.Duration) {
 	}
 }
 
+// failureKey 保持与数据库区分大小写的用户名唯一约束一致，并使用 SHA-256 固定 Redis 键长度，防止超长用户名膨胀内存。
 func failureKey(tid uint64, name string) string {
+	hashed := digest(strings.TrimSpace(name))
 	if tid == 0 {
-		return "auth:loginfail:platform:" + normalize(name)
+		return "auth:loginfail:platform:" + hashed
 	}
-	return "auth:loginfail:t:" + decimal(tid) + ":" + normalize(name)
+	return "auth:loginfail:t:" + decimal(tid) + ":" + hashed
 }
 
 // 计数达到阈值时重新开始完整锁定期。并发验证结束后复查锁，锁定期间不续期。

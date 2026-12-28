@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -152,12 +153,32 @@ func (a account) versions(t *tenantSummary) sessionVersions {
 	return v
 }
 
+// 懒加载与 bcrypt.DefaultCost 一致的虚拟口令散列，用于在账号不存在时平衡比对耗时。
+var dummyHash = sync.OnceValue(func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("secondadmin-dummy-timing-guard"), bcrypt.DefaultCost)
+	if err != nil {
+		panic(err)
+	}
+	return h
+})
+
 func matches(a account, pw string) bool {
-	return len(pw) > 0 && len(pw) <= 72 && bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
+	if len(pw) == 0 || len(pw) > 72 {
+		return false
+	}
+	if a.PasswordHash == "" {
+		_ = bcrypt.CompareHashAndPassword(dummyHash(), []byte(pw))
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(a.PasswordHash), []byte(pw)) == nil
 }
 
 func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Tokens, error) {
 	r := exchangeFrom(ctx).request
+	name := strings.TrimSpace(in.Username)
+	if name == "" || len(name) > maxLoginUsernameBytes {
+		return Tokens{}, apperr.Unauthorized("")
+	}
 	var tid uint64
 	if !platform {
 		var err error
@@ -169,13 +190,12 @@ func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Toke
 	}
 	var out Tokens
 	var denied, locked bool
-	name := strings.TrimSpace(in.Username)
 	err := s.transaction(ctx, tid, func(tx *gorm.DB) error {
 		a, t, err := lookup(tx, tid, 0, name)
 		if err != nil && apperr.From(err).HTTPStatus != 401 {
 			return err
 		}
-		// 不存在的账号使用相同的失败计数和锁定响应。
+		// 不存在的账号使用相同的固定长度失败计数键与锁定响应。
 		key := failureKey(tid, name)
 		unavailable := err != nil
 		locked, err = s.locked(ctx, key, "check")
@@ -183,7 +203,9 @@ func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Toke
 			return err
 		}
 		if !locked {
-			denied = unavailable || !matches(a, in.Password)
+			// 无论账号是否存在或停用均执行一次 bcrypt 比对，消除基于耗时的账号枚举侧信道。
+			matched := matches(a, in.Password)
+			denied = unavailable || !matched
 			action := "success"
 			if denied {
 				action = "failure"

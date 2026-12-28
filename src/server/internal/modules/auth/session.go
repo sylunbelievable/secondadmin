@@ -23,6 +23,7 @@ for _,old in ipairs(redis.call('ZRANGE',KEYS[2],0,-1)) do
  if redis.call('EXISTS',prefix..old)==0 then
   redis.call('ZREM',KEYS[2],old)
   if KEYS[3] then redis.call('SREM',KEYS[3],uid..':'..old) end
+  if KEYS[4] then redis.call('ZREM',KEYS[4],uid..':'..old) end
  end
 end
 if limit>0 then
@@ -32,17 +33,19 @@ if limit>0 then
    redis.call('DEL',prefix..old)
    redis.call('ZREM',KEYS[2],old)
    if KEYS[3] then redis.call('SREM',KEYS[3],uid..':'..old) end
+   if KEYS[4] then redis.call('ZREM',KEYS[4],uid..':'..old) end
   end
  end
 end
 redis.call('ZADD',KEYS[2],ARGV[7],sid)
 if KEYS[3] then redis.call('SADD',KEYS[3],uid..':'..sid) end
+if KEYS[4] then redis.call('ZADD',KEYS[4],ARGV[7],uid..':'..sid) end
 for i=2,#KEYS do
  if redis.call('TTL',KEYS[i])<=lifetime then redis.call('EXPIRE',KEYS[i],lifetime) end
 end
 return 1`)
 
-// 原子比较旧摘要并轮换，重放时同时销毁会话和两个索引，禁止代理会话续期。
+// 原子比较旧摘要并轮换，重放时同时销毁会话和所有索引，禁止代理会话续期。
 var rotateSessionScript = redis.NewScript(`
 if redis.call('EXISTS',KEYS[1])==0 then return 0 end
 if redis.call('HGET',KEYS[1],'impersonation')=='1' then return -2 end
@@ -50,12 +53,14 @@ if redis.call('HGET',KEYS[1],'refresh_hash')~=ARGV[1] then
  redis.call('DEL',KEYS[1])
  redis.call('ZREM',KEYS[2],ARGV[3])
  if KEYS[3] then redis.call('SREM',KEYS[3],ARGV[4]) end
+ if KEYS[4] then redis.call('ZREM',KEYS[4],ARGV[4]) end
  return -1
 end
 redis.call('HSET',KEYS[1],'refresh_hash',ARGV[2],'last_seen_at',ARGV[7])
 redis.call('PEXPIRE',KEYS[1],ARGV[5])
 redis.call('ZADD',KEYS[2],'NX',ARGV[7],ARGV[3])
 if KEYS[3] then redis.call('SADD',KEYS[3],ARGV[4]) end
+if KEYS[4] then redis.call('ZADD',KEYS[4],ARGV[8],ARGV[4]) end
 for i=2,#KEYS do redis.call('EXPIRE',KEYS[i],ARGV[6]) end
 return 1`)
 
@@ -70,7 +75,7 @@ func keys(p Principal) []string {
 	base, kind := namespace(p.TenantID)
 	k := []string{base + "sess:" + p.SessionID, base + kind + decimal(p.UserID) + ":sessions"}
 	if p.TenantID != 0 {
-		k = append(k, base+"sessions")
+		k = append(k, base+"sessions", base+"sessions:by_seen")
 	}
 	return k
 }
@@ -83,6 +88,21 @@ func (s *Service) indexTTL() int64 {
 	return seconds(max(s.cfg.RefreshTokenTTL, s.cfg.ImpersonationTTL))
 }
 
+// clampMeta 截断并清理客户端元数据（如 deviceId、User-Agent），防止超大字符串或控制字符写入 Redis 会话哈希。
+func clampMeta(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxBytes {
+		s = s[:maxBytes]
+	}
+	s = strings.ToValidUTF8(s, "")
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func (s *Service) create(ctx context.Context, p Principal, ver sessionVersions, device, refresh string) error {
 	ttl := s.cfg.RefreshTokenTTL
 	if p.IsImpersonation {
@@ -90,14 +110,16 @@ func (s *Service) create(ctx context.Context, p Principal, ver sessionVersions, 
 	}
 	base, _ := namespace(p.TenantID)
 	now := time.Now()
-	agent := exchangeFrom(ctx).request.UserAgent()
-	agent = strings.ToValidUTF8(agent[:min(len(agent), 256)], "")
-	return createSessionScript.Run(ctx, s.rdb, keys(p), p.SessionID, base+"sess:", p.UserID, s.cfg.MaxDevices, max(1, ttl.Milliseconds()), s.indexTTL(), float64(now.UnixMicro())/1e6,
+	device = clampMeta(device, 128)
+	agent := clampMeta(exchangeFrom(ctx).request.UserAgent(), 256)
+	score := float64(now.UnixMicro()) / 1e6
+	return createSessionScript.Run(ctx, s.rdb, keys(p), p.SessionID, base+"sess:", p.UserID, s.cfg.MaxDevices, max(1, ttl.Milliseconds()), s.indexTTL(), score,
 		"user_id", p.UserID, "tenant_id", p.TenantID, "username", p.Username, "refresh_hash", digest(refresh), "pwd_ver", ver.Version, "tver", ver.TenantVersion, "uver", ver.UserVersion, "device_id", device, "impersonation", p.IsImpersonation, "actor_admin_id", p.ActorPlatformAdminID, "reason", p.ImpersonationReason, "client_ip", middleware.ClientIPFromContext(ctx), "user_agent", agent, "last_seen_at", now.Unix(), "created_at", now.Unix()).Err()
 }
 
 func (s *Service) rotate(ctx context.Context, p Principal, old, next string) error {
-	n, err := rotateSessionScript.Run(ctx, s.rdb, keys(p), digest(old), digest(next), p.SessionID, decimal(p.UserID)+":"+p.SessionID, max(1, s.cfg.RefreshTokenTTL.Milliseconds()), s.indexTTL(), time.Now().Unix()).Int()
+	now := time.Now()
+	n, err := rotateSessionScript.Run(ctx, s.rdb, keys(p), digest(old), digest(next), p.SessionID, decimal(p.UserID)+":"+p.SessionID, max(1, s.cfg.RefreshTokenTTL.Milliseconds()), s.indexTTL(), now.Unix(), float64(now.UnixMicro())/1e6).Int()
 	if err != nil {
 		return err
 	}
@@ -138,6 +160,7 @@ if redis.call('HGET',KEYS[1],'tenant_id')~=ARGV[3] or redis.call('HGET',KEYS[1],
 redis.call('DEL',KEYS[1])
 redis.call('ZREM',KEYS[2],ARGV[1])
 if KEYS[3] then redis.call('SREM',KEYS[3],ARGV[2]) end
+if KEYS[4] then redis.call('ZREM',KEYS[4],ARGV[2]) end
 return 1`)
 
 // RevokeSession 同步撤销当前身份的单个会话。
@@ -159,6 +182,7 @@ for _,sid in ipairs(redis.call('ZRANGE',KEYS[1],0,-1)) do
   end
   redis.call('ZREM',KEYS[1],sid)
   if KEYS[2] then redis.call('SREM',KEYS[2],ARGV[2]..':'..sid) end
+  if KEYS[3] then redis.call('ZREM',KEYS[3],ARGV[2]..':'..sid) end
  end
 end
 return 1`)
@@ -186,7 +210,7 @@ for _,member in ipairs(redis.call('SMEMBERS',KEYS[1])) do
  local uid,sid=string.match(member,'^(%d+):(.+)$')
  redis.call('DEL',ARGV[1]..'sess:'..sid,ARGV[1]..'user:'..uid..':sessions')
 end
-return redis.call('DEL',KEYS[1])`)
+return redis.call('DEL',KEYS[1],KEYS[2])`)
 
 // RevokeTenantSessions 按租户索引清除全部普通和代理会话。
 func (s *Service) RevokeTenantSessions(ctx context.Context, tid uint64) error {
@@ -194,5 +218,5 @@ func (s *Service) RevokeTenantSessions(ctx context.Context, tid uint64) error {
 		return apperr.BadRequest("", "tenant required")
 	}
 	base, _ := namespace(tid)
-	return revokeTenantScript.Run(ctx, s.rdb, []string{base + "sessions"}, base).Err()
+	return revokeTenantScript.Run(ctx, s.rdb, []string{base + "sessions", base + "sessions:by_seen"}, base).Err()
 }

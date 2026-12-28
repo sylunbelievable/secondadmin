@@ -3,6 +3,8 @@ package auth_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -469,7 +471,13 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 			key := fmt.Sprintf("%suser:%d:sessions", prefix, other)
 			check(t, r.ZAdd(ctx, key, redis.Z{Member: "expired"}).Err())
 			check(t, r.SAdd(ctx, prefix+"sessions", fmt.Sprint(other, ":expired")).Err())
+			check(t, r.ZAdd(ctx, prefix+"sessions:by_seen", redis.Z{Score: float64(time.Now().Unix() + 120), Member: fmt.Sprint(other, ":expired")}).Err())
 			check(t, r.HSet(ctx, prefix+"sess:"+current.Principal.SessionID, "last_seen_at", time.Now().Unix()+60).Err())
+			// 验证租户级无关键字分页直接按活跃时间索引分页并清理过期成员。
+			indexedPage := call(200, "GET sessions?page=1&pageSize=1", "", current.AccessToken)
+			if indexedPage.Total != 2 || len(indexedPage.Items) != 1 || r.ZCard(ctx, prefix+"sessions:by_seen").Val() != 2 {
+				t.Fatal("租户索引分页或过期清理失败", indexedPage.Total, len(indexedPage.Items))
+			}
 			page := call(200, fmt.Sprintf("GET sessions?keyword=OtHeR&pageSize=1&userId=%d", other), "", current.AccessToken)
 			if page.Total != 2 || len(page.Items) != 1 || page.Items[0].SessionID != current.Principal.SessionID || r.ZCard(ctx, key).Val() != 2 || r.SCard(ctx, prefix+"sessions").Val() != 2 {
 				t.Fatal("分页或过期清理失败", page.Total)
@@ -477,6 +485,12 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 			if call(200, "GET sessions?keyword=192.0.2.1", "", current.AccessToken).Total != 2 {
 				t.Fatal("租户会话筛选失败")
 			}
+			// 验证超长 deviceId 被截断至 128 字节上限，避免元数据无限写入 Redis。
+			longDev := call(200, "POST auth/login", fmt.Sprintf(`{"tenantCode":"%s","username":"other","password":"password","deviceId":"%s"}`, code, strings.Repeat("d", 200)), "")
+			if gotDev := r.HGet(ctx, prefix+"sess:"+longDev.Principal.SessionID, "device_id").Val(); len(gotDev) != 128 {
+				t.Fatalf("deviceId 未按 128 字节截断: %d", len(gotDev))
+			}
+			call(204, "DELETE auth/sessions/"+longDev.Principal.SessionID, "", longDev.AccessToken)
 		}
 		req := httptest.NewRequest("GET", "/api/v1/"+path, nil)
 		req.Header.Set("Authorization", "Bearer "+current.AccessToken)
@@ -505,12 +519,27 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	if err := s.ValidateActiveSession(ctx, operator.Principal); err == nil {
 		t.Fatal("登出后活跃会话复核必须拒绝")
 	}
+	// 验证不同大小写用户名使用独立失败计数（与数据库大小写敏感唯一约束一致），且超长用户名不写入 Redis。
+	oversized := strings.Repeat("x", 200)
+	call(401, "POST platform/auth/login", fmt.Sprintf(`{"username":"%s","password":"wrong"}`, oversized), "")
+	overHash := sha256.Sum256([]byte(oversized))
+	if r.Exists(ctx, "auth:loginfail:platform:"+hex.EncodeToString(overHash[:])).Val() != 0 {
+		t.Fatal("超长用户名不应写入失败计数键")
+	}
 	for range 5 {
 		call(401, "POST platform/auth/login", fmt.Sprintf(`{"username":" %s ","password":"wrong"}`, strings.ToUpper(code)), "")
 	}
+	// 大写变体锁定不应牵连原小写平台管理员账号。
+	okLogin := call(200, "POST platform/auth/login", fmt.Sprintf(`{"username":"%s","password":"password"}`, code), "")
+	call(204, "POST platform/auth/logout", "", okLogin.AccessToken)
+	for range 5 {
+		call(401, "POST platform/auth/login", fmt.Sprintf(`{"username":" %s ","password":"wrong"}`, code), "")
+	}
 	call(429, "POST platform/auth/login", fmt.Sprintf(`{"username":"%s","password":"password"}`, code), "")
 	count(1, "SELECT count(*) FROM sys_platform_audit_logs WHERE actor_id=? AND action='login.locked'", aid)
-	if ttl := r.TTL(ctx, "auth:loginfail:platform:"+code).Val(); ttl < 14*time.Minute || ttl > 15*time.Minute {
+	codeHash := sha256.Sum256([]byte(code))
+	lockKey := "auth:loginfail:platform:" + hex.EncodeToString(codeHash[:])
+	if ttl := r.TTL(ctx, lockKey).Val(); ttl < 14*time.Minute || ttl > 15*time.Minute {
 		t.Fatal("锁定时长错误", ttl)
 	}
 	check(t, s.UnlockAccount(ctx, 0, code))

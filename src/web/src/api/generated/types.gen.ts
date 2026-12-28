@@ -501,6 +501,10 @@ export type ApiEnabledErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -566,6 +570,10 @@ export type AuditLoginErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -637,6 +645,10 @@ export type AuditOperationsErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -698,6 +710,10 @@ export type AuthChangePasswordErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -763,6 +779,10 @@ export type AuthLoginErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -824,6 +844,10 @@ export type AuthLogoutErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -878,6 +902,10 @@ export type AuthMeErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -945,6 +973,10 @@ export type AuthUpdateProfileErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1005,6 +1037,10 @@ export type AuthRefreshErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1069,6 +1105,10 @@ export type AuthRevokeOtherSessionsErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1123,6 +1163,10 @@ export type AuthListSessionsErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1189,6 +1233,10 @@ export type AuthRevokeSessionErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1249,6 +1297,10 @@ export type CronTenantListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1321,6 +1373,10 @@ export type CronTenantCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1379,6 +1435,10 @@ export type CronTenantHandlersErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1442,6 +1502,10 @@ export type CronTenantRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1510,6 +1574,10 @@ export type CronTenantPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1570,6 +1638,10 @@ export type CronTenantRunNowErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1634,6 +1706,10 @@ export type DeptListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1707,6 +1783,10 @@ export type DeptCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1767,6 +1847,10 @@ export type DeptRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1838,6 +1922,10 @@ export type DeptPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -1896,6 +1984,10 @@ export type DictionaryListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -1965,6 +2057,10 @@ export type DictionaryCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2028,6 +2124,10 @@ export type DictionaryEnabledErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2088,6 +2188,10 @@ export type DictionaryRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2155,6 +2259,10 @@ export type DictionaryPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2215,6 +2323,10 @@ export type DictionaryItemsErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2287,6 +2399,10 @@ export type DictionaryCreateItemErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2348,6 +2464,10 @@ export type DictionaryRemoveItemErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2414,6 +2534,10 @@ export type DictionaryPatchItemErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2484,6 +2608,10 @@ export type FileListErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2551,6 +2679,10 @@ export type FileInitUploadErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2614,6 +2746,10 @@ export type FileRemoveErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2670,6 +2806,10 @@ export type FileCompleteUploadErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2733,6 +2873,10 @@ export type FileDownloadUrlErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2803,6 +2947,10 @@ export type JobListErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2864,6 +3012,10 @@ export type JobExportUsersErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -2930,6 +3082,10 @@ export type JobGetErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -2990,6 +3146,10 @@ export type JobReplayErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3054,6 +3214,10 @@ export type MenuEnabledErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3112,6 +3276,10 @@ export type MenuTreeErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3183,6 +3351,10 @@ export type NotificationListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3264,6 +3436,10 @@ export type NotificationDispatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3327,6 +3503,10 @@ export type NotificationReadAllErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3385,6 +3565,10 @@ export type NotificationSummaryErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3451,6 +3635,10 @@ export type NotificationArchiveErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3511,6 +3699,10 @@ export type NotificationCompleteTodoErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3577,6 +3769,10 @@ export type NotificationDismissTodoErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3637,6 +3833,10 @@ export type NotificationMarkReadErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3701,6 +3901,10 @@ export type ApiListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3772,6 +3976,10 @@ export type ApiCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3832,6 +4040,10 @@ export type ApiRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -3901,6 +4113,10 @@ export type ApiPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -3964,6 +4180,10 @@ export type AuditPlatformErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4033,6 +4253,10 @@ export type PlatformLoginErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4094,6 +4318,10 @@ export type PlatformLogoutErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4148,6 +4376,10 @@ export type PlatformMeErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4215,6 +4447,10 @@ export type PlatformUpdateProfileErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4276,6 +4512,10 @@ export type PlatformRevokeOtherSessionsErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4330,6 +4570,10 @@ export type PlatformListSessionsErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4396,6 +4640,10 @@ export type PlatformRevokeSessionErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4456,6 +4704,10 @@ export type PlatformCronListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4528,6 +4780,10 @@ export type PlatformCronCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4586,6 +4842,10 @@ export type PlatformCronHandlersErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4649,6 +4909,10 @@ export type PlatformCronRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4717,6 +4981,10 @@ export type PlatformCronPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4777,6 +5045,10 @@ export type PlatformCronRunNowErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4846,6 +5118,10 @@ export type PlatformImpersonateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -4904,6 +5180,10 @@ export type MenuListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -4980,6 +5260,10 @@ export type MenuCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5040,6 +5324,10 @@ export type MenuRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5114,6 +5402,10 @@ export type MenuPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5177,6 +5469,10 @@ export type PlatformSettingListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5249,6 +5545,10 @@ export type PlatformSettingCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5309,6 +5609,10 @@ export type PlatformSettingRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5380,6 +5684,10 @@ export type PlatformSettingPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5443,6 +5751,10 @@ export type ListTenantsErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5518,6 +5830,10 @@ export type CreateTenantErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5578,6 +5894,10 @@ export type GetTenantErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5652,6 +5972,10 @@ export type UpdateTenantErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5716,6 +6040,10 @@ export type ListTenantUsersErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -5785,6 +6113,10 @@ export type RoleListErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5851,6 +6183,10 @@ export type RoleCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5914,6 +6250,10 @@ export type RoleRemoveErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -5970,6 +6310,10 @@ export type RoleDetailErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6041,6 +6385,10 @@ export type RolePatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6101,6 +6449,10 @@ export type RoleApisErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6169,6 +6521,10 @@ export type RoleSetApisErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6225,6 +6581,10 @@ export type RoleMenusErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6293,6 +6653,10 @@ export type RoleSetMenusErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6352,6 +6716,10 @@ export type SessionListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6419,6 +6787,10 @@ export type SessionKickErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6478,6 +6850,10 @@ export type SettingListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6550,6 +6926,10 @@ export type SettingCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6610,6 +6990,10 @@ export type SettingRemoveErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6681,6 +7065,10 @@ export type SettingPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6746,6 +7134,10 @@ export type SystemEchoErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -6804,6 +7196,10 @@ export type SystemPingErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6872,6 +7268,10 @@ export type UserListErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -6945,6 +7345,10 @@ export type UserCreateErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -7008,6 +7412,10 @@ export type UserRemoveErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -7064,6 +7472,10 @@ export type UserDetailErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */
@@ -7136,6 +7548,10 @@ export type UserPatchErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -7201,6 +7617,10 @@ export type UserResetErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -7262,6 +7682,10 @@ export type UserSetRolesErrors = {
     /**
      * Request failed
      */
+    409: Failure;
+    /**
+     * Request failed
+     */
     413: Failure;
     /**
      * Request failed
@@ -7318,6 +7742,10 @@ export type UserUnlockErrors = {
      * Request failed
      */
     405: Failure;
+    /**
+     * Request failed
+     */
+    409: Failure;
     /**
      * Request failed
      */

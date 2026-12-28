@@ -123,7 +123,7 @@ func (r *Registry) OpenAPI31(info OpenAPIInfo) ([]byte, error) {
 	failure := s.schema(reflect.TypeFor[wire.Failure](), false)
 	for _, c := range r.operations {
 		responses := object{}
-		for _, status := range []string{"400", "401", "403", "404", "405", "413", "429", "500", "503"} {
+		for _, status := range []string{"400", "401", "403", "404", "405", "409", "413", "429", "500", "503"} {
 			responses[status] = object{"description": "Request failed", "content": content(failure)}
 		}
 		ok := object{"description": "Success"}

@@ -51,12 +51,17 @@ func (s *Service) RegisterSessionAdminRoutes(r *httpapi.Registry) error {
 	)
 }
 
+const (
+	maxSessionPageSize   = 100
+	maxSessionScanWindow = 2000
+)
+
 func (s *Service) personalSessions(ctx context.Context) ([]SessionInfo, error) {
 	p, ok := PrincipalFromContext(ctx)
 	if !ok || p.UserID == 0 {
 		return nil, apperr.Unauthorized("")
 	}
-	return s.sessions(ctx, p, p.UserID, "")
+	return s.userSessions(ctx, p, p.UserID, "")
 }
 
 func (s *Service) listSessions(ctx context.Context, in sessionQuery) (system.Page[SessionInfo], error) {
@@ -71,34 +76,111 @@ func (s *Service) listSessions(ctx context.Context, in sessionQuery) (system.Pag
 	if in.PageSize == 0 {
 		in.PageSize = 20
 	}
-	if in.Page < 1 || in.Page > 1e9 || in.PageSize < 1 || in.PageSize > 200 {
+	if in.Page < 1 || in.Page > 1000 || in.PageSize < 1 || in.PageSize > maxSessionPageSize {
 		return out, system.Invalid("分页参数无效")
 	}
-	items, err := s.sessions(ctx, p, in.UserID, normalize(in.Keyword))
-	if err != nil {
-		return out, err
+	kw := normalize(in.Keyword)
+	if in.UserID != 0 {
+		items, err := s.userSessions(ctx, p, in.UserID, kw)
+		if err != nil {
+			return out, err
+		}
+		slices.SortStableFunc(items, func(a, b SessionInfo) int { return b.LastSeenAt.Compare(a.LastSeenAt) })
+		start := min((in.Page-1)*in.PageSize, len(items))
+		return system.Page[SessionInfo]{Items: items[start:min(start+in.PageSize, len(items))], Total: int64(len(items)), Page: in.Page, PageSize: in.PageSize}, nil
 	}
-	slices.SortStableFunc(items, func(a, b SessionInfo) int { return b.LastSeenAt.Compare(a.LastSeenAt) })
-	start := min((in.Page-1)*in.PageSize, len(items))
-	return system.Page[SessionInfo]{Items: items[start:min(start+in.PageSize, len(items))], Total: int64(len(items)), Page: in.Page, PageSize: in.PageSize}, nil
+	return s.tenantSessionsPage(ctx, p, kw, in.Page, in.PageSize)
 }
 
-// 个人索引按创建时间倒序，租户索引按成员排序以稳定分页。
-func (s *Service) sessions(ctx context.Context, p Principal, uid uint64, kw string) ([]SessionInfo, error) {
+// userSessions 读取单用户设备索引（受 MaxDevices 约束），顺带清理自然过期的成员。
+func (s *Service) userSessions(ctx context.Context, p Principal, uid uint64, kw string) ([]SessionInfo, error) {
 	index := keys(Principal{TenantID: p.TenantID, UserID: uid})
-	var members []string
-	var err error
-	if uid != 0 {
-		members, err = s.rdb.ZRevRange(ctx, index[1], 0, -1).Result()
-	} else {
-		members, err = s.rdb.SMembers(ctx, index[2]).Result()
-		slices.Sort(members)
-	}
+	members, err := s.rdb.ZRevRange(ctx, index[1], 0, maxSessionScanWindow-1).Result()
 	if err != nil {
 		return nil, err
 	}
+	items, _, err := s.hydrateMembers(ctx, p, uid, members, kw)
+	return items, err
+}
+
+// tenantSessionsPage 基于按活跃时间排序的租户 ZSET 有界分页，避免加载和排序全租户会话。
+func (s *Service) tenantSessionsPage(ctx context.Context, p Principal, kw string, page, pageSize int) (system.Page[SessionInfo], error) {
+	out := system.Page[SessionInfo]{Items: []SessionInfo{}, Page: page, PageSize: pageSize}
+	zsetKey := keys(Principal{TenantID: p.TenantID, UserID: 0})[3]
+	if kw == "" {
+		zcard, err := s.rdb.ZCard(ctx, zsetKey).Result()
+		if err != nil {
+			return out, err
+		}
+		offset := int64((page - 1) * pageSize)
+		if offset >= zcard || offset >= maxSessionScanWindow {
+			out.Total = zcard
+			return out, nil
+		}
+		var pruned, scanned int64
+		cursor := offset
+		step := int64(max(pageSize*2, 64))
+		for len(out.Items) < pageSize && scanned < maxSessionScanWindow {
+			members, err := s.rdb.ZRevRange(ctx, zsetKey, cursor, cursor+step-1).Result()
+			if err != nil {
+				return out, err
+			}
+			if len(members) == 0 {
+				break
+			}
+			scanned += int64(len(members))
+			batchItems, batchPruned, err := s.hydrateMembers(ctx, p, 0, members, "")
+			if err != nil {
+				return out, err
+			}
+			pruned += batchPruned
+			need := pageSize - len(out.Items)
+			if len(batchItems) > need {
+				batchItems = batchItems[:need]
+			}
+			out.Items = append(out.Items, batchItems...)
+			// 清理过期成员会使 ZSET 索引前移，推进游标时扣减已清理数量避免跳过有效会话。
+			cursor += int64(len(members)) - batchPruned
+			if int64(len(members)) < step {
+				break
+			}
+		}
+		out.Total = max(int64(len(out.Items)), zcard-pruned)
+		return out, nil
+	}
+
+	// 关键字筛选限定扫描最近活跃的有界窗口，避免大租户触发全量内存膨胀。
+	var matched []SessionInfo
+	var scanned int64
+	const batchSize = int64(256)
+	for offset := int64(0); scanned < maxSessionScanWindow; {
+		members, err := s.rdb.ZRevRange(ctx, zsetKey, offset, offset+batchSize-1).Result()
+		if err != nil {
+			return out, err
+		}
+		if len(members) == 0 {
+			break
+		}
+		scanned += int64(len(members))
+		batchItems, batchPruned, err := s.hydrateMembers(ctx, p, 0, members, kw)
+		if err != nil {
+			return out, err
+		}
+		matched = append(matched, batchItems...)
+		offset += int64(len(members)) - batchPruned
+		if int64(len(members)) < batchSize {
+			break
+		}
+	}
+	start := min((page-1)*pageSize, len(matched))
+	out.Items = matched[start:min(start+pageSize, len(matched))]
+	out.Total = int64(len(matched))
+	return out, nil
+}
+
+func (s *Service) hydrateMembers(ctx context.Context, p Principal, fixedUID uint64, members []string, kw string) ([]SessionInfo, int64, error) {
 	items := []SessionInfo{}
-	// 分批读取，避免大租户在单条流水线中堆积全部会话哈希。
+	var pruned int64
 	for batch := range slices.Chunk(members, 256) {
 		type entry struct {
 			owner Principal
@@ -107,8 +189,8 @@ func (s *Service) sessions(ctx context.Context, p Principal, uid uint64, kw stri
 		entries := make([]entry, 0, len(batch))
 		pipe := s.rdb.Pipeline()
 		for _, member := range batch {
-			owner := Principal{TenantID: p.TenantID, UserID: uid, SessionID: member}
-			if uid == 0 {
+			owner := Principal{TenantID: p.TenantID, UserID: fixedUID, SessionID: member}
+			if fixedUID == 0 {
 				raw, sid, ok := strings.Cut(member, ":")
 				id, err := strconv.ParseUint(raw, 10, 64)
 				if !ok || err != nil || id == 0 {
@@ -119,17 +201,20 @@ func (s *Service) sessions(ctx context.Context, p Principal, uid uint64, kw stri
 			entries = append(entries, entry{owner, pipe.HGetAll(ctx, keys(owner)[0])})
 		}
 		if _, err := pipe.Exec(ctx); err != nil {
-			return nil, err
+			return nil, pruned, err
 		}
 		for _, e := range entries {
 			m := e.hash.Val()
 			owner := e.owner
 			if len(m) == 0 {
 				// 哈希自然过期后同时清理用户和租户索引。
+				pruned++
 				k := keys(owner)
 				pipe.ZRem(ctx, k[1], owner.SessionID)
 				if owner.TenantID != 0 {
-					pipe.SRem(ctx, k[2], decimal(owner.UserID)+":"+owner.SessionID)
+					member := decimal(owner.UserID) + ":" + owner.SessionID
+					pipe.SRem(ctx, k[2], member)
+					pipe.ZRem(ctx, k[3], member)
 				}
 				continue
 			}
@@ -156,11 +241,11 @@ func (s *Service) sessions(ctx context.Context, p Principal, uid uint64, kw stri
 		}
 		if pipe.Len() > 0 {
 			if _, err := pipe.Exec(ctx); err != nil {
-				return nil, err
+				return nil, pruned, err
 			}
 		}
 	}
-	return items, nil
+	return items, pruned, nil
 }
 
 func (s *Service) revokePersonal(ctx context.Context, in sessionID) error {
