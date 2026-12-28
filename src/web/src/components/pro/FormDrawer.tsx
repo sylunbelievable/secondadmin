@@ -1,6 +1,6 @@
-import { Button, Drawer, Form, Space } from "antd";
+import { Button, Drawer, Flex, Form } from "antd";
 import { type FormOverlayProps, SyncFields, useReopenReset } from "./FormModal";
-/** 侧栏承载中长表单（≥ 6 字段、含多行文本/JSON 或分组），切换记录时清除旧字段与错误。 */
+/** 侧栏承载中长表单（≥ 6 字段、含多行文本/JSON 或分组），顶栏展示标题、中间表单区自适应视口滚动、底栏固定操作按钮。 */
 export function FormDrawer<T extends object>({
   title,
   open,
@@ -22,8 +22,15 @@ export function FormDrawer<T extends object>({
       size={size}
       destroyOnHidden
       onClose={onCancel}
-      extra={
-        <Space>
+      styles={{
+        body: {
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+        },
+      }}
+      footer={
+        <Flex justify="flex-end" gap="small">
           <Button onClick={onCancel}>取消</Button>
           <Button
             type="primary"
@@ -32,7 +39,7 @@ export function FormDrawer<T extends object>({
           >
             确定
           </Button>
-        </Space>
+        </Flex>
       }
     >
       <Form
