@@ -5,6 +5,7 @@ import (
 	"crypto/cipher"
 	"errors"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -25,12 +26,14 @@ import (
 
 // Service 统一管理租户与平台认证，两个身份域使用独立会话空间。
 type Service struct {
-	cfg      config.Auth
-	db       *db.DB
-	rdb      redis.UniversalClient
-	ids      *idgen.Generator
-	box      cipher.AEAD
-	provider storage.Provider
+	cfg         config.Auth
+	db          *db.DB
+	rdb         redis.UniversalClient
+	ids         *idgen.Generator
+	box         cipher.AEAD
+	provider    storage.Provider
+	maxFailures int
+	window      time.Duration
 }
 
 // NewService 复制可信域名映射，避免请求期间修改配置。
@@ -40,12 +43,13 @@ func NewService(cfg config.Auth, d *db.DB, r redis.UniversalClient, ids *idgen.G
 		domains[normalize(host)] = normalize(code)
 	}
 	cfg.TrustedTenantDomains = domains
-	return &Service{cfg: cfg, db: d, rdb: r, ids: ids, box: refreshBox(cfg.JWTSecret)}
+	return &Service{cfg: cfg, db: d, rdb: r, ids: ids, box: refreshBox(cfg.JWTSecret), maxFailures: 5, window: 15 * time.Minute}
 }
 
 func normalize(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
 
 type tenantSummary struct {
+	Plan           string     `json:"plan"`
 	SessionVersion int64      `json:"-"`
 	ID             uint64     `json:"id,string"`
 	Code           string     `json:"code"`
@@ -164,26 +168,52 @@ func (s *Service) login(ctx context.Context, in loginInput, platform bool) (Toke
 		ctx = db.WithSystemBypass(ctx, "auth_login")
 	}
 	var out Tokens
-	var denied bool
+	var denied, locked bool
 	name := strings.TrimSpace(in.Username)
 	err := s.transaction(ctx, tid, func(tx *gorm.DB) error {
 		a, t, err := lookup(tx, tid, 0, name)
 		if err != nil && apperr.From(err).HTTPStatus != 401 {
 			return err
 		}
-		denied = err != nil || !matches(a, in.Password)
-		if !platform {
-			// 登录失败也提交日志，避免错误返回导致事务回滚。
-			status := 1
+		// 不存在的账号使用相同的失败计数和锁定响应。
+		key := failureKey(tid, name)
+		unavailable := err != nil
+		locked, err = s.locked(ctx, key, "check")
+		if err != nil {
+			return err
+		}
+		if !locked {
+			denied = unavailable || !matches(a, in.Password)
+			action := "success"
 			if denied {
-				status = 2
+				action = "failure"
 			}
-			if err := tx.Exec(`INSERT INTO sys_login_logs(id,tenant_id,user_id,username,status,client_ip,user_agent,request_id)
-VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, status, middleware.ClientIPFromContext(ctx), r.UserAgent(), logger.RequestIDFromContext(ctx)).Error; err != nil {
+			locked, err = s.locked(ctx, key, action)
+			if err != nil {
 				return err
 			}
 		}
-		if denied {
+		if locked && platform && a.ID != 0 {
+			// 平台无租户编号，锁定记录进入平台审计表。
+			return tx.Exec(`INSERT INTO sys_platform_audit_logs(id,actor_id,action,reason,request_id,client_ip,detail)
+ VALUES(?,?,'login.locked','账号已锁定',?,?,'{"status":2,"message":"账号已锁定"}')`, s.ids.Next(), a.ID, logger.RequestIDFromContext(ctx), middleware.ClientIPFromContext(ctx)).Error
+		}
+		if !platform {
+			// 登录失败也提交日志，避免错误返回导致事务回滚。
+			status := 1
+			message := ""
+			if locked {
+				message = "账号已锁定"
+			}
+			if denied || locked {
+				status = 2
+			}
+			if err := tx.Exec(`INSERT INTO sys_login_logs(id,tenant_id,user_id,username,status,message,client_ip,user_agent,request_id)
+VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, status, message, middleware.ClientIPFromContext(ctx), r.UserAgent(), logger.RequestIDFromContext(ctx)).Error; err != nil {
+				return err
+			}
+		}
+		if denied || locked {
 			return nil
 		}
 		p := Principal{TenantID: tid, UserID: a.ID, Username: a.Username, SessionID: newSID(), IsPlatformAdmin: platform}
@@ -191,10 +221,14 @@ VALUES(?,?,NULLIF(?::bigint,0),?,?,?,?,?)`, s.ids.Next(), tid, a.ID, name, statu
 		if err != nil {
 			return err
 		}
+		out.Tenant = t
 		return s.create(ctx, p, a.versions(t), in.DeviceID, out.RefreshToken)
 	})
 	if err != nil {
 		return Tokens{}, err
+	}
+	if locked {
+		return Tokens{}, &apperr.Error{HTTPStatus: http.StatusTooManyRequests, Code: "ACCOUNT_LOCKED", Message: "登录失败次数过多，账号已临时锁定，请稍后再试或联系管理员解锁"}
 	}
 	if denied {
 		return Tokens{}, apperr.Unauthorized("")

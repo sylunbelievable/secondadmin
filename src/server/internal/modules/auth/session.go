@@ -4,11 +4,13 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
+	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
 
 // 会话和索引必须在同一脚本内更新。短期代理登录不能缩短其他设备的索引寿命。
@@ -50,7 +52,7 @@ if redis.call('HGET',KEYS[1],'refresh_hash')~=ARGV[1] then
  if KEYS[3] then redis.call('SREM',KEYS[3],ARGV[4]) end
  return -1
 end
-redis.call('HSET',KEYS[1],'refresh_hash',ARGV[2])
+redis.call('HSET',KEYS[1],'refresh_hash',ARGV[2],'last_seen_at',ARGV[7])
 redis.call('PEXPIRE',KEYS[1],ARGV[5])
 redis.call('ZADD',KEYS[2],'NX',ARGV[7],ARGV[3])
 if KEYS[3] then redis.call('SADD',KEYS[3],ARGV[4]) end
@@ -88,8 +90,10 @@ func (s *Service) create(ctx context.Context, p Principal, ver sessionVersions, 
 	}
 	base, _ := namespace(p.TenantID)
 	now := time.Now()
+	agent := exchangeFrom(ctx).request.UserAgent()
+	agent = strings.ToValidUTF8(agent[:min(len(agent), 256)], "")
 	return createSessionScript.Run(ctx, s.rdb, keys(p), p.SessionID, base+"sess:", p.UserID, s.cfg.MaxDevices, max(1, ttl.Milliseconds()), s.indexTTL(), float64(now.UnixMicro())/1e6,
-		"user_id", p.UserID, "tenant_id", p.TenantID, "username", p.Username, "refresh_hash", digest(refresh), "pwd_ver", ver.Version, "tver", ver.TenantVersion, "uver", ver.UserVersion, "device_id", device, "impersonation", p.IsImpersonation, "actor_admin_id", p.ActorPlatformAdminID, "reason", p.ImpersonationReason, "created_at", now.Unix()).Err()
+		"user_id", p.UserID, "tenant_id", p.TenantID, "username", p.Username, "refresh_hash", digest(refresh), "pwd_ver", ver.Version, "tver", ver.TenantVersion, "uver", ver.UserVersion, "device_id", device, "impersonation", p.IsImpersonation, "actor_admin_id", p.ActorPlatformAdminID, "reason", p.ImpersonationReason, "client_ip", middleware.ClientIPFromContext(ctx), "user_agent", agent, "last_seen_at", now.Unix(), "created_at", now.Unix()).Err()
 }
 
 func (s *Service) rotate(ctx context.Context, p Principal, old, next string) error {
@@ -128,7 +132,9 @@ func (s *Service) session(ctx context.Context, tid uint64, sid string) (Principa
 	return Principal{TenantID: tid, UserID: uid, Username: m["username"], SessionID: sid, IsPlatformAdmin: tid == 0, IsImpersonation: imp, ActorPlatformAdminID: actor, ImpersonationReason: m["reason"]}, sessionVersions{ver, tv, uv}, nil
 }
 
+// 在同一脚本内校验归属并撤销，拒绝错配的租户或用户。
 var revokeScript = redis.NewScript(`
+if redis.call('HGET',KEYS[1],'tenant_id')~=ARGV[3] or redis.call('HGET',KEYS[1],'user_id')~=ARGV[4] then return 0 end
 redis.call('DEL',KEYS[1])
 redis.call('ZREM',KEYS[2],ARGV[1])
 if KEYS[3] then redis.call('SREM',KEYS[3],ARGV[2]) end
@@ -136,19 +142,30 @@ return 1`)
 
 // RevokeSession 同步撤销当前身份的单个会话。
 func (s *Service) RevokeSession(ctx context.Context, p Principal) error {
-	return revokeScript.Run(ctx, s.rdb, keys(p), p.SessionID, decimal(p.UserID)+":"+p.SessionID).Err()
+	_, err := s.revokeOne(ctx, p)
+	return err
+}
+
+func (s *Service) revokeOne(ctx context.Context, p Principal) (int, error) {
+	return revokeScript.Run(ctx, s.rdb, keys(p), p.SessionID, decimal(p.UserID)+":"+p.SessionID, p.TenantID, p.UserID).Int()
 }
 
 var revokeUserScript = redis.NewScript(`
 for _,sid in ipairs(redis.call('ZRANGE',KEYS[1],0,-1)) do
- redis.call('DEL',ARGV[1]..sid)
- if KEYS[2] then redis.call('SREM',KEYS[2],ARGV[2]..':'..sid) end
+ if sid~=ARGV[3] then
+  local key=ARGV[1]..sid
+  if redis.call('HGET',key,'user_id')==ARGV[2] and redis.call('HGET',key,'tenant_id')==ARGV[4] then
+   redis.call('DEL',key)
+  end
+  redis.call('ZREM',KEYS[1],sid)
+  if KEYS[2] then redis.call('SREM',KEYS[2],ARGV[2]..':'..sid) end
+ end
 end
-return redis.call('DEL',KEYS[1])`)
+return 1`)
 
-func (s *Service) revokeUser(ctx context.Context, tid, uid uint64) error {
+func (s *Service) revokeUser(ctx context.Context, tid, uid uint64, keep string) error {
 	base, _ := namespace(tid)
-	return revokeUserScript.Run(ctx, s.rdb, keys(Principal{TenantID: tid, UserID: uid})[1:], base+"sess:", uid).Err()
+	return revokeUserScript.Run(ctx, s.rdb, keys(Principal{TenantID: tid, UserID: uid})[1:], base+"sess:", uid, keep, tid).Err()
 }
 
 // RevokeUserSessions 撤销指定租户下的全部用户设备。
@@ -156,12 +173,12 @@ func (s *Service) RevokeUserSessions(ctx context.Context, tid, uid uint64) error
 	if tid == 0 {
 		return apperr.BadRequest("", "tenant required")
 	}
-	return s.revokeUser(ctx, tid, uid)
+	return s.revokeUser(ctx, tid, uid, "")
 }
 
 // RevokePlatformAdminSessions 仅撤销平台命名空间的管理员会话。
 func (s *Service) RevokePlatformAdminSessions(ctx context.Context, uid uint64) error {
-	return s.revokeUser(ctx, 0, uid)
+	return s.revokeUser(ctx, 0, uid, "")
 }
 
 var revokeTenantScript = redis.NewScript(`

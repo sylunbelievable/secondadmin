@@ -26,6 +26,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
+	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
 
 func check(t *testing.T, err error) {
@@ -58,6 +59,7 @@ func TestAuthParity(t *testing.T) {
 }
 
 type result struct {
+	SessionID   string
 	DisplayName string
 	Avatar      auth.Avatar
 	AvatarURL   string
@@ -105,17 +107,22 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	reg.AccessMiddleware[httpapi.AccessAccount] = []httpapi.Middleware{s.TenantAuthMiddleware()}
 	reg.AccessMiddleware[httpapi.AccessPlatformAdmin] = []httpapi.Middleware{s.PlatformAuthMiddleware()}
 	reg.AccessMiddleware[httpapi.AccessTenantAdmin] = []httpapi.Middleware{s.TenantAuthMiddleware()}
-	check(t, user.Register(reg, d, ids, nil, provider))
+	check(t, user.Register(reg, d, ids, s, provider))
 	check(t, s.RegisterRoutes(reg))
+	check(t, s.RegisterSessionAdminRoutes(reg))
 	check(t, tenant.NewService(d, ids, s).RegisterRoutes(reg))
 	build, err := httpapi.SelectEngine(engine)
 	check(t, err)
 	h, err := build(reg.Routes())
 	check(t, err)
+	ip, err := middleware.RealIP(nil)
+	check(t, err)
+	h = ip(h)
 	request := func(want int, path, body, bearer string, cookies []*http.Cookie, csrf, host string) result {
 		t.Helper()
 		method, path, _ := strings.Cut(path, " ")
 		req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(body))
+		req.Header.Set("User-Agent", strings.Repeat("测", 86))
 		req.Header.Set("X-Tenant-ID", "999")
 		req.Header.Set("Content-Type", "application/json")
 		if host != "" {
@@ -133,10 +140,13 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		if w.Code != want {
-			t.Fatalf("%s %s 返回 %d，预期 %d", method, path, w.Code, want)
+			t.Fatalf("%s %s 返回 %d，预期 %d，响应 %s", method, path, w.Code, want, w.Body)
 		}
 		var out struct {
 			Data result `json:"data"`
+		}
+		if want == 429 && !strings.Contains(w.Body.String(), "ACCOUNT_LOCKED") {
+			t.Fatal(w.Body)
 		}
 		if want == 200 {
 			check(t, json.Unmarshal(w.Body.Bytes(), &out))
@@ -281,7 +291,12 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 		check(t, r.Expire(ctx, key, 10*time.Second).Err())
 	}
 	request(401, refresh, "", "bad", first.Cookies, first.CSRFToken, "")
+	sessionKey := prefix + "sess:" + first.Principal.SessionID
+	check(t, r.HSet(ctx, sessionKey, "last_seen_at", 1).Err())
 	next := request(200, refresh, "", "", first.Cookies, first.CSRFToken, "")
+	if r.HGet(ctx, sessionKey, "last_seen_at").Val() == "1" {
+		t.Fatal("刷新未更新活跃时间")
+	}
 	if next.AccessToken == first.AccessToken || next.CSRFToken == first.CSRFToken || next.RefreshToken == first.RefreshToken || len(next.Cookies) != 3 {
 		t.Fatal("刷新未轮换")
 	}
@@ -335,6 +350,9 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(200, me, "", proxy.AccessToken)
 	call(403, refresh, fmt.Sprintf(`{"refreshToken":"%s"}`, proxy.AccessToken), "")
 	call(403, change, password, proxy.AccessToken)
+	call(403, "DELETE auth/sessions", "", proxy.AccessToken)
+	call(403, "DELETE auth/sessions/"+proxy.Principal.SessionID, "", proxy.AccessToken)
+	call(403, fmt.Sprintf("DELETE sessions/%d/%s", uid, proxy.Principal.SessionID), "", proxy.AccessToken)
 	call(403, profile, icon, proxy.AccessToken)
 	resetPath := fmt.Sprintf("POST users/%d/reset-password", uid)
 	const resetBody = `{"password":"new-password"}`
@@ -350,6 +368,15 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	count(0, "SELECT count(*) FROM sys_tenants WHERE code=?", "new"+code)
 	count(0, "SELECT count(*) FROM sys_outbox_events WHERE payload->>'code'=?", "new"+code)
 	created := call(200, post, create, token)
+	count(1, "SELECT count(*) FROM sys_roles WHERE tenant_id=? AND code='tenant_admin'", created.ID)
+	ready := call(200, post, fmt.Sprintf(`{"code":"on%s","name":"On","plan":"pro","adminUsername":"owner","adminPassword":"initial-1234","adminDisplayName":"管理员"}`, code), token)
+	owner := call(200, login, fmt.Sprintf(`{"tenantCode":"on%s","username":"owner","password":"initial-1234"}`, code), "")
+	self := call(200, me, "", owner.AccessToken)
+	if owner.Tenant == nil || owner.Tenant.Plan != "pro" || self.Tenant == nil || self.Tenant.Plan != "pro" || self.DisplayName != "管理员" {
+		t.Fatal("初始管理员资料错误")
+	}
+	count(1, "SELECT count(*) FROM sys_user_roles WHERE tenant_id=? AND user_id=?", ready.ID, owner.Principal.UserID)
+	count(0, "SELECT count(*) FROM sys_platform_audit_logs WHERE target_tenant_id=? AND detail::text LIKE '%initial-1234%'", ready.ID)
 	call(409, post, create, token)
 	if created.Code != "new"+code || created.PolicyVersion != 1 {
 		t.Fatal("租户初始化错误")
@@ -401,7 +428,74 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	call(200, target, `{"status":2}`, operator.AccessToken)
 	call(200, target, `{"status":1}`, operator.AccessToken)
 	checkUser()
+	// 一致处理已注册与未知账号，校验解锁、重置密码及成功登录清零。
+	wrong := strings.Replace(credentials, "new-password", "bad", 1)
+	lock := func(body string) {
+		for range 5 {
+			call(401, login, body, "")
+		}
+		call(429, login, body, "")
+	}
+	lock(strings.Replace(wrong, `"user"`, `"unknown"`, 1))
+	lock(wrong)
+	call(429, login, credentials, "")
+	count(3, "SELECT count(*) FROM sys_login_logs WHERE tenant_id=? AND status=2 AND message='账号已锁定'", tid)
+	call(404, "POST users/999/unlock", "", operator.AccessToken)
+	call(204, fmt.Sprintf("POST users/%d/unlock", uid), "", operator.AccessToken)
+	call(401, login, wrong, "")
+	victim := call(200, login, credentials, "")
+	lock(wrong)
 	call(204, resetPath, resetBody, operator.AccessToken)
+	call(401, me, "", victim.AccessToken)
+	victim = call(200, login, credentials, "")
+	call(404, "DELETE auth/sessions/"+victim.Principal.SessionID, "", operator.AccessToken)
+	kick := fmt.Sprintf("DELETE sessions/%d/%s", uid, victim.Principal.SessionID)
+	call(404, fmt.Sprintf("DELETE sessions/%d/%s", other, victim.Principal.SessionID), "", operator.AccessToken)
+	call(204, kick, "", operator.AccessToken)
+	call(404, kick, "", operator.AccessToken)
+	call(401, me, "", victim.AccessToken)
+	for _, platform := range []bool{false, true} {
+		base, body, current := "", credentials, operator
+		if platform {
+			base = "platform/"
+			body = fmt.Sprintf(`{"username":"%s","password":"password"}`, code)
+			current = admin
+		} else {
+			body = fmt.Sprintf(`{"tenantCode":"%s","username":"other","password":"password"}`, code)
+		}
+		path := base + "auth/sessions"
+		second := call(200, "POST "+base+"auth/login", body, "")
+		if !platform {
+			key := fmt.Sprintf("%suser:%d:sessions", prefix, other)
+			check(t, r.ZAdd(ctx, key, redis.Z{Member: "expired"}).Err())
+			check(t, r.SAdd(ctx, prefix+"sessions", fmt.Sprint(other, ":expired")).Err())
+			check(t, r.HSet(ctx, prefix+"sess:"+current.Principal.SessionID, "last_seen_at", time.Now().Unix()+60).Err())
+			page := call(200, fmt.Sprintf("GET sessions?keyword=OtHeR&pageSize=1&userId=%d", other), "", current.AccessToken)
+			if page.Total != 2 || len(page.Items) != 1 || page.Items[0].SessionID != current.Principal.SessionID || r.ZCard(ctx, key).Val() != 2 || r.SCard(ctx, prefix+"sessions").Val() != 2 {
+				t.Fatal("分页或过期清理失败", page.Total)
+			}
+			if call(200, "GET sessions?keyword=192.0.2.1", "", current.AccessToken).Total != 2 {
+				t.Fatal("租户会话筛选失败")
+			}
+		}
+		req := httptest.NewRequest("GET", "/api/v1/"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+current.AccessToken)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var list struct{ Data []auth.SessionInfo }
+		check(t, json.Unmarshal(w.Body.Bytes(), &list))
+		if len(list.Data) != 2 || list.Data[0].SessionID != second.Principal.SessionID || !list.Data[1].IsCurrent || list.Data[0].UserAgent != strings.Repeat("测", 85) || list.Data[0].LastSeenAt.Before(list.Data[0].CreatedAt) {
+			t.Fatal(w.Body)
+		}
+		call(204, "DELETE "+path, "", current.AccessToken)
+		call(401, "GET "+base+"auth/me", "", second.AccessToken)
+		second = call(200, "POST "+base+"auth/login", body, "")
+		deleted := call(204, "DELETE "+path+"/"+second.Principal.SessionID, "", second.AccessToken)
+		if len(deleted.Cookies) != 3 || deleted.Cookies[0].MaxAge != -1 {
+			t.Fatal("未清除凭证")
+		}
+		call(404, "DELETE "+path+"/"+second.Principal.SessionID, "", current.AccessToken)
+	}
 	count(1, "SELECT count(*) FROM sys_users WHERE id=? AND session_version=4", uid)
 	// 验证长连接会话复核在活跃会话通过、登出后立即失效。
 	if err := s.ValidateActiveSession(ctx, operator.Principal); err != nil {
@@ -411,6 +505,15 @@ func exercise(t *testing.T, d *db.DB, r *redis.Client, ids *idgen.Generator, eng
 	if err := s.ValidateActiveSession(ctx, operator.Principal); err == nil {
 		t.Fatal("登出后活跃会话复核必须拒绝")
 	}
+	for range 5 {
+		call(401, "POST platform/auth/login", fmt.Sprintf(`{"username":" %s ","password":"wrong"}`, strings.ToUpper(code)), "")
+	}
+	call(429, "POST platform/auth/login", fmt.Sprintf(`{"username":"%s","password":"password"}`, code), "")
+	count(1, "SELECT count(*) FROM sys_platform_audit_logs WHERE actor_id=? AND action='login.locked'", aid)
+	if ttl := r.TTL(ctx, "auth:loginfail:platform:"+code).Val(); ttl < 14*time.Minute || ttl > 15*time.Minute {
+		t.Fatal("锁定时长错误", ttl)
+	}
+	check(t, s.UnlockAccount(ctx, 0, code))
 	call(204, "POST platform/auth/logout", "", token)
 	call(401, "GET platform/auth/me", "", token)
 }

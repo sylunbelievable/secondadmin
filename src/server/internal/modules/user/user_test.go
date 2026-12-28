@@ -78,6 +78,9 @@ func TestUserDepartments(t *testing.T) {
 				t.Fatal(out)
 			}
 			path := fmt.Sprint("/", out.Data.ID)
+			// 未注入解锁能力时不可虚报成功，旧版撤销接口仍可重置密码。
+			call(503, "POST", path+"/unlock", "")
+			call(204, "POST", path+"/reset-password", `{"password":"password"}`)
 			list := func(id uint64, extra string, want int) {
 				t.Helper()
 				var page struct {

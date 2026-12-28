@@ -70,11 +70,14 @@ type tenantID struct {
 	ID uint64 `path:"id" json:"id,string"`
 }
 type createTenantInput struct {
-	Code      string         `json:"code" required:"true"`
-	Name      string         `json:"name" required:"true"`
-	Plan      string         `json:"plan"`
-	Quota     map[string]any `json:"quota"`
-	ExpiresAt *time.Time     `json:"expiresAt"`
+	AdminUsername    string         `json:"adminUsername,omitempty"`
+	AdminPassword    string         `json:"adminPassword,omitempty"`
+	AdminDisplayName string         `json:"adminDisplayName,omitempty"`
+	Code             string         `json:"code" required:"true"`
+	Name             string         `json:"name" required:"true"`
+	Plan             string         `json:"plan"`
+	Quota            map[string]any `json:"quota"`
+	ExpiresAt        *time.Time     `json:"expiresAt"`
 }
 type patchTenantInput struct {
 	ID        uint64         `path:"id" json:"id,string"`
@@ -179,13 +182,31 @@ func (s *Service) create(ctx context.Context, in createTenantInput) (Tenant, err
 	if t.Quota == nil {
 		t.Quota = map[string]any{}
 	}
-	err := s.db.WithTx(db.WithSystemBypass(ctx, "tenant_create"), func(tx *gorm.DB) error {
+	hash, err := in.adminHash()
+	if err != nil {
+		return Tenant{}, err
+	}
+	err = s.db.WithTx(db.WithSystemBypass(ctx, "tenant_create"), func(tx *gorm.DB) error {
 		if err := tx.Table("sys_tenants").Create(&t).Error; err != nil {
 			if errors.Is(err, gorm.ErrDuplicatedKey) {
 				return apperr.Conflict("", "tenant already exists")
 			}
 			return err
 		}
+		roleID, err := EnsureDefaultTenantRole(ctx, tx, s.ids, t.ID)
+		if err != nil {
+			return err
+		}
+		if hash != nil {
+			uid := s.ids.Next()
+			if err := tx.Exec("INSERT INTO sys_users(id,tenant_id,username,display_name,password_hash,status) VALUES(?,?,?,?,?,1)", uid, t.ID, in.AdminUsername, in.AdminDisplayName, string(hash)).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec("INSERT INTO sys_user_roles(tenant_id,user_id,role_id) VALUES(?,?,?)", t.ID, uid, roleID).Error; err != nil {
+				return err
+			}
+		}
+		// 审计仅序列化租户资料，不包含管理员凭证。
 		return s.record(ctx, tx, t, "tenant.create", EventTenantInitialized)
 	})
 	return t, err
@@ -269,6 +290,7 @@ func (s *Service) RegisterRoutes(r *httpapi.Registry) error {
 		return httpapi.Operation{ID: id, Method: method, Path: "/api/v1/platform/tenants" + suffix, Access: httpapi.AccessPlatformAdmin, Tags: []string{"tenant"}}
 	}
 	return errors.Join(
+		httpapi.Handle(r, op("listTenantUsers", "GET", "/{id}/users"), s.listTenantUsers),
 		httpapi.Handle(r, op("listTenants", "GET", ""), s.list),
 		httpapi.Handle(r, op("createTenant", "POST", ""), s.create),
 		httpapi.Handle(r, op("getTenant", "GET", "/{id}"), s.detail),

@@ -161,6 +161,12 @@ func (s *Service) RegisterRoutes(r *httpapi.Registry) error {
 		return httpapi.Operation{ID: id, Method: method, Path: "/api/v1/" + path, Access: access, Tags: []string{"auth"}}
 	}
 	return errors.Join(
+		httpapi.HandleNoInput(r, op("authListSessions", "GET", "auth/sessions", httpapi.AccessAccount), s.personalSessions),
+		httpapi.HandleNoOutput(r, op("authRevokeSession", "DELETE", "auth/sessions/{sessionId}", httpapi.AccessAccount), s.revokePersonal),
+		httpapi.HandleNoOutput(r, op("authRevokeOtherSessions", "DELETE", "auth/sessions", httpapi.AccessAccount), s.revokeOthers),
+		httpapi.HandleNoInput(r, op("platformListSessions", "GET", "platform/auth/sessions", httpapi.AccessPlatformAdmin), s.personalSessions),
+		httpapi.HandleNoOutput(r, op("platformRevokeSession", "DELETE", "platform/auth/sessions/{sessionId}", httpapi.AccessPlatformAdmin), s.revokePersonal),
+		httpapi.HandleNoOutput(r, op("platformRevokeOtherSessions", "DELETE", "platform/auth/sessions", httpapi.AccessPlatformAdmin), s.revokeOthers),
 		httpapi.Handle(r, op("authUpdateProfile", "PATCH", "auth/profile", httpapi.AccessAccount), s.updateProfile),
 		httpapi.Handle(r, op("platformUpdateProfile", "PATCH", "platform/auth/profile", httpapi.AccessPlatformAdmin), s.updateProfile),
 		httpapi.Handle(r, op("authLogin", "POST", "auth/login", httpapi.AccessPublic), func(ctx context.Context, in loginInput) (Tokens, error) { return s.login(ctx, in, false) }),

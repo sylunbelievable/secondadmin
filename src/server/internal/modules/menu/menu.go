@@ -66,6 +66,9 @@ func (v *menuRecord) apply(c menuChanges) error {
 	system.Assign(&v.Code, c.Code)
 	system.Assign(&v.Name, c.Name)
 	system.Assign(&v.Type, c.Type)
+	if v.Type < 1 || v.Type > 3 {
+		return system.Invalid("菜单类型必须为目录、菜单或按钮")
+	}
 	system.Assign(&v.Path, c.Path)
 	system.Assign(&v.Component, c.Component)
 	system.Assign(&v.Icon, c.Icon)
@@ -233,7 +236,7 @@ func (s service) tree(ctx context.Context) ([]*menuRecord, error) {
 		if err := tx.Raw(`SELECT DISTINCT m.* FROM sys_user_roles ur
  JOIN sys_roles r ON r.tenant_id=ur.tenant_id AND r.id=ur.role_id AND r.status=1
  JOIN sys_role_menus rm ON rm.tenant_id=r.tenant_id AND rm.role_id=r.id
- JOIN sys_menus m ON m.id=rm.menu_id AND m.status=1 AND m.visible
+ JOIN sys_menus m ON m.id=rm.menu_id AND m.status=1
  WHERE ur.tenant_id=? AND ur.user_id=? ORDER BY m.sort,m.id`, tid, uid).Scan(&nodes).Error; err != nil {
 			return err
 		}

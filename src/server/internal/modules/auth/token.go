@@ -35,11 +35,12 @@ type claims struct {
 
 // Tokens 返回凭证及会话身份，代理令牌不返回刷新凭证。
 type Tokens struct {
-	AccessToken  string    `json:"accessToken"`
-	RefreshToken string    `json:"refreshToken,omitempty"`
-	CSRFToken    string    `json:"csrfToken,omitempty"`
-	ExpiresAt    time.Time `json:"expiresAt"`
-	Principal    Principal `json:"principal"`
+	Tenant       *tenantSummary `json:"tenant,omitempty"`
+	AccessToken  string         `json:"accessToken"`
+	RefreshToken string         `json:"refreshToken,omitempty"`
+	CSRFToken    string         `json:"csrfToken,omitempty"`
+	ExpiresAt    time.Time      `json:"expiresAt"`
+	Principal    Principal      `json:"principal"`
 }
 
 func digest(token string) string {

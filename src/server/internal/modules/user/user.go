@@ -28,16 +28,19 @@ import (
 type service struct {
 	system.Store
 	revoker  SessionRevoker
+	unlocker AccountUnlocker
 	provider storage.Provider
 }
 
 // Register 注册用户路由，权限由统一注册表校验。
 func Register(r *httpapi.Registry, d *db.DB, ids *idgen.Generator, revoker SessionRevoker, providers ...storage.Provider) error {
 	s := service{Store: system.Store{DB: d, IDs: ids}, revoker: revoker}
+	s.unlocker, _ = revoker.(AccountUnlocker)
 	if len(providers) > 0 {
 		s.provider = providers[0]
 	}
 	return errors.Join(
+		httpapi.HandleNoOutput(r, httpapi.Operation{ID: "userUnlock", Method: "POST", Path: "/api/v1/users/{id}/unlock", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.unlock),
 		httpapi.Handle(r, httpapi.Operation{ID: "userList", Method: "GET", Path: "/api/v1/users", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.list),
 		httpapi.Handle(r, httpapi.Operation{ID: "userCreate", Method: "POST", Path: "/api/v1/users", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.create),
 		httpapi.Handle(r, httpapi.Operation{ID: "userDetail", Method: "GET", Path: "/api/v1/users/{id}", Access: httpapi.AccessTenantAdmin, Tags: []string{"user"}}, s.detail),
@@ -51,6 +54,28 @@ func Register(r *httpapi.Registry, d *db.DB, ids *idgen.Generator, revoker Sessi
 // SessionRevoker 在用户变更提交后撤销指定租户内的会话。
 type SessionRevoker interface {
 	RevokeUserSessions(ctx context.Context, tenantID, userID uint64) error
+}
+
+// AccountUnlocker 清除本租户账号的登录锁定。
+type AccountUnlocker interface {
+	UnlockAccount(ctx context.Context, tenantID uint64, username string) error
+}
+
+func (s service) unlock(ctx context.Context, k system.Key) error {
+	if p, _ := auth.PrincipalFromContext(ctx); p.IsImpersonation {
+		return apperr.Forbidden("代理会话禁止解锁用户")
+	}
+	if s.unlocker == nil {
+		return apperr.ServiceUnavailable("", nil)
+	}
+	var user userRecord
+	if err := s.Tenant(ctx, func(tx *gorm.DB, tid uint64) error {
+		return users(tx).Select("username").Take(&user, "id=?", k.ID).Error
+	}); err != nil {
+		return err
+	}
+	tid, _ := db.TenantFromContext(ctx)
+	return s.unlocker.UnlockAccount(ctx, tid, user.Username)
 }
 
 type userRecord struct {
@@ -353,11 +378,20 @@ func (s service) reset(ctx context.Context, in reset) error {
 	if err != nil {
 		return err
 	}
+	var user userRecord
 	err = s.Tenant(ctx, func(tx *gorm.DB, _ uint64) error {
-		return system.Changed(users(tx).Where("id=?", in.ID).Updates(map[string]any{"password_hash": h, "session_version": gorm.Expr("session_version + 1"), "password_changed_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")}))
+		return system.Changed(users(tx).Model(&user).Clauses(clause.Returning{Columns: []clause.Column{{Name: "username"}}}).Where("id=?", in.ID).Updates(map[string]any{"password_hash": h, "session_version": gorm.Expr("session_version + 1"), "password_changed_at": gorm.Expr("now()"), "updated_at": gorm.Expr("now()")}))
 	})
 	if err != nil {
 		return err
 	}
-	return s.revoke(ctx, in.ID)
+	err = s.revoke(ctx, in.ID)
+	if s.unlocker == nil {
+		return err
+	}
+	// 撤销与解锁均在提交后执行，任一失败仍尝试另一项。
+	tid, _ := db.TenantFromContext(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return errors.Join(err, s.unlocker.UnlockAccount(ctx, tid, user.Username))
 }
