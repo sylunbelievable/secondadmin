@@ -149,11 +149,13 @@ jobs:
             ./internal/transport/httpapi/... \
             ./internal/modules/auth/... \
             ./internal/modules/tenant/... \
+            ./internal/modules/department/... \
             ./internal/modules/user/... \
             ./internal/modules/role/system/... \
             ./internal/modules/file/... \
             ./internal/modules/job/... \
             ./internal/modules/cron/... \
+            ./internal/modules/notification/... \
             ./cmd/cli/...
 
       - name: Cleanup ephemeral containers

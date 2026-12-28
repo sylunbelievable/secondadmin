@@ -5,6 +5,15 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type Avatar = {
+    bgColor?: string;
+    color?: string;
+    fileId?: string;
+    icon?: string;
+    text?: string;
+    type?: string;
+};
+
 export type CronJobItem = {
     code: string;
     createdAt: string;
@@ -24,6 +33,11 @@ export type CronJobItem = {
     timezone: string;
     triggerNow: boolean;
     updatedAt: string;
+};
+
+export type DispatchResult = {
+    recipientCount: number;
+    sentCount: number;
 };
 
 export type Echo = {
@@ -78,6 +92,30 @@ export type JobItem = {
     updatedAt: string;
 };
 
+export type NotificationItem = {
+    actionUrl: string;
+    archivedAt: string | null;
+    bizId: string;
+    bizType: string;
+    category: string;
+    completedAt: string | null;
+    content: string;
+    createdAt: string;
+    dueAt: string | null;
+    id: string;
+    isRead: boolean;
+    meta: unknown;
+    priority: string;
+    readAt: string | null;
+    remindAt: string | null;
+    senderUserId: string | null;
+    tenantId: string;
+    title: string;
+    todoStatus: string;
+    updatedAt: string;
+    userId: string;
+};
+
 export type PageAuditLoginLog = {
     items: Array<LoginLog>;
     page: number;
@@ -115,6 +153,13 @@ export type PageFileFileItem = {
 
 export type PageJobJobItem = {
     items: Array<JobItem>;
+    page: number;
+    pageSize: number;
+    total: number;
+};
+
+export type PageNotificationNotificationItem = {
+    items: Array<NotificationItem>;
     page: number;
     pageSize: number;
     total: number;
@@ -158,6 +203,15 @@ export type SignedUrl = {
     };
     method: string;
     url: string;
+};
+
+export type Summary = {
+    badgeCount: number;
+    dueSoonCount: number;
+    overdueCount: number;
+    pendingTodoCount: number;
+    unreadCount: number;
+    urgentCount: number;
 };
 
 export type Tenant = {
@@ -206,6 +260,8 @@ export type DictionaryRecord = {
 };
 
 export type Identity = {
+    avatar: Avatar;
+    avatarUrl?: string;
     displayName: string;
     principal: Principal;
     tenant?: TenantSummary | null;
@@ -259,6 +315,10 @@ export type MenuRecord = {
     visible: boolean;
 };
 
+export type NotificationChange = {
+    affected: number;
+};
+
 export type OperationLog = {
     actorPlatformAdminId: string | null;
     clientIp: string;
@@ -292,6 +352,23 @@ export type PlatformLog = {
     targetTenantId: string | null;
 };
 
+export type Record = {
+    ancestors: string;
+    code: string;
+    createdAt: string;
+    email: string;
+    id: string;
+    leaderName: string;
+    leaderUserId: string | null;
+    name: string;
+    parentId: string | null;
+    phone: string;
+    sort: number;
+    status: number;
+    updatedAt: string;
+    userCount: number;
+};
+
 export type RoleRecord = {
     code: string;
     description: string;
@@ -316,6 +393,10 @@ export type TenantSummary = {
 };
 
 export type UserRecord = {
+    avatar: Avatar;
+    avatarUrl?: string;
+    deptId: string | null;
+    deptName: string;
     displayName: string;
     email: string;
     id: string;
@@ -769,6 +850,70 @@ export type AuthMeResponses = {
 
 export type AuthMeResponse = AuthMeResponses[keyof AuthMeResponses];
 
+export type AuthUpdateProfileData = {
+    body: {
+        avatar?: Avatar | null;
+        displayName?: string | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/profile';
+};
+
+export type AuthUpdateProfileErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type AuthUpdateProfileError = AuthUpdateProfileErrors[keyof AuthUpdateProfileErrors];
+
+export type AuthUpdateProfileResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Identity;
+        requestId: string;
+    };
+};
+
+export type AuthUpdateProfileResponse = AuthUpdateProfileResponses[keyof AuthUpdateProfileResponses];
+
 export type AuthRefreshData = {
     body: {
         refreshToken?: string;
@@ -1219,6 +1364,271 @@ export type CronTenantRunNowResponses = {
 };
 
 export type CronTenantRunNowResponse = CronTenantRunNowResponses[keyof CronTenantRunNowResponses];
+
+export type DeptListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        keyword?: string;
+        status?: number;
+    };
+    url: '/api/v1/departments';
+};
+
+export type DeptListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type DeptListError = DeptListErrors[keyof DeptListErrors];
+
+export type DeptListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Array<Record>;
+        requestId: string;
+    };
+};
+
+export type DeptListResponse = DeptListResponses[keyof DeptListResponses];
+
+export type DeptCreateData = {
+    body: {
+        code?: string | null;
+        email?: string | null;
+        leaderUserId?: string | null;
+        name?: string | null;
+        parentId?: string | null;
+        phone?: string | null;
+        sort?: number | null;
+        status?: number | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/departments';
+};
+
+export type DeptCreateErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type DeptCreateError = DeptCreateErrors[keyof DeptCreateErrors];
+
+export type DeptCreateResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Record;
+        requestId: string;
+    };
+};
+
+export type DeptCreateResponse = DeptCreateResponses[keyof DeptCreateResponses];
+
+export type DeptRemoveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/departments/{id}';
+};
+
+export type DeptRemoveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type DeptRemoveError = DeptRemoveErrors[keyof DeptRemoveErrors];
+
+export type DeptRemoveResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type DeptRemoveResponse = DeptRemoveResponses[keyof DeptRemoveResponses];
+
+export type DeptPatchData = {
+    body: {
+        code?: string | null;
+        email?: string | null;
+        leaderUserId?: string | null;
+        name?: string | null;
+        parentId?: string | null;
+        phone?: string | null;
+        sort?: number | null;
+        status?: number | null;
+    };
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/departments/{id}';
+};
+
+export type DeptPatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type DeptPatchError = DeptPatchErrors[keyof DeptPatchErrors];
+
+export type DeptPatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Record;
+        requestId: string;
+    };
+};
+
+export type DeptPatchResponse = DeptPatchResponses[keyof DeptPatchResponses];
 
 export type DictionaryListData = {
     body?: never;
@@ -2497,6 +2907,531 @@ export type MenuTreeResponses = {
 
 export type MenuTreeResponse = MenuTreeResponses[keyof MenuTreeResponses];
 
+export type NotificationListData = {
+    body?: never;
+    path?: never;
+    query?: {
+        page?: number;
+        pageSize?: number;
+        category?: string;
+        priority?: string;
+        unreadOnly?: boolean;
+        todoStatus?: string;
+        bizType?: string;
+        keyword?: string;
+        includeArchived?: boolean;
+    };
+    url: '/api/v1/notifications';
+};
+
+export type NotificationListErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationListError = NotificationListErrors[keyof NotificationListErrors];
+
+export type NotificationListResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: PageNotificationNotificationItem;
+        requestId: string;
+    };
+};
+
+export type NotificationListResponse = NotificationListResponses[keyof NotificationListResponses];
+
+export type NotificationDispatchData = {
+    body: {
+        actionUrl?: string;
+        bizId?: string;
+        bizType?: string;
+        category: string;
+        content?: string;
+        dedupKey?: string;
+        deptIds?: Array<string>;
+        dueAt?: string | null;
+        includeSubDepts?: boolean | null;
+        meta?: unknown;
+        priority?: string;
+        remindAt?: string | null;
+        roleIds?: Array<string>;
+        targetType: string;
+        title: string;
+        userIds?: Array<string>;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/dispatch';
+};
+
+export type NotificationDispatchErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationDispatchError = NotificationDispatchErrors[keyof NotificationDispatchErrors];
+
+export type NotificationDispatchResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: DispatchResult;
+        requestId: string;
+    };
+};
+
+export type NotificationDispatchResponse = NotificationDispatchResponses[keyof NotificationDispatchResponses];
+
+export type NotificationReadAllData = {
+    body: {
+        category?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/read-all';
+};
+
+export type NotificationReadAllErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationReadAllError = NotificationReadAllErrors[keyof NotificationReadAllErrors];
+
+export type NotificationReadAllResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: NotificationChange;
+        requestId: string;
+    };
+};
+
+export type NotificationReadAllResponse = NotificationReadAllResponses[keyof NotificationReadAllResponses];
+
+export type NotificationSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/summary';
+};
+
+export type NotificationSummaryErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationSummaryError = NotificationSummaryErrors[keyof NotificationSummaryErrors];
+
+export type NotificationSummaryResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Summary;
+        requestId: string;
+    };
+};
+
+export type NotificationSummaryResponse = NotificationSummaryResponses[keyof NotificationSummaryResponses];
+
+export type NotificationArchiveData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/notifications/{id}/archive';
+};
+
+export type NotificationArchiveErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationArchiveError = NotificationArchiveErrors[keyof NotificationArchiveErrors];
+
+export type NotificationArchiveResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: NotificationChange;
+        requestId: string;
+    };
+};
+
+export type NotificationArchiveResponse = NotificationArchiveResponses[keyof NotificationArchiveResponses];
+
+export type NotificationCompleteTodoData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/notifications/{id}/complete';
+};
+
+export type NotificationCompleteTodoErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationCompleteTodoError = NotificationCompleteTodoErrors[keyof NotificationCompleteTodoErrors];
+
+export type NotificationCompleteTodoResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: NotificationChange;
+        requestId: string;
+    };
+};
+
+export type NotificationCompleteTodoResponse = NotificationCompleteTodoResponses[keyof NotificationCompleteTodoResponses];
+
+export type NotificationDismissTodoData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/notifications/{id}/dismiss';
+};
+
+export type NotificationDismissTodoErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationDismissTodoError = NotificationDismissTodoErrors[keyof NotificationDismissTodoErrors];
+
+export type NotificationDismissTodoResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: NotificationChange;
+        requestId: string;
+    };
+};
+
+export type NotificationDismissTodoResponse = NotificationDismissTodoResponses[keyof NotificationDismissTodoResponses];
+
+export type NotificationMarkReadData = {
+    body?: never;
+    path: {
+        id: number;
+    };
+    query?: never;
+    url: '/api/v1/notifications/{id}/read';
+};
+
+export type NotificationMarkReadErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type NotificationMarkReadError = NotificationMarkReadErrors[keyof NotificationMarkReadErrors];
+
+export type NotificationMarkReadResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: NotificationChange;
+        requestId: string;
+    };
+};
+
+export type NotificationMarkReadResponse = NotificationMarkReadResponses[keyof NotificationMarkReadResponses];
+
 export type ApiListData = {
     body?: never;
     path?: never;
@@ -3007,6 +3942,70 @@ export type PlatformMeResponses = {
 };
 
 export type PlatformMeResponse = PlatformMeResponses[keyof PlatformMeResponses];
+
+export type PlatformUpdateProfileData = {
+    body: {
+        avatar?: Avatar | null;
+        displayName?: string | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/platform/auth/profile';
+};
+
+export type PlatformUpdateProfileErrors = {
+    /**
+     * Request failed
+     */
+    400: Failure;
+    /**
+     * Request failed
+     */
+    401: Failure;
+    /**
+     * Request failed
+     */
+    403: Failure;
+    /**
+     * Request failed
+     */
+    404: Failure;
+    /**
+     * Request failed
+     */
+    405: Failure;
+    /**
+     * Request failed
+     */
+    413: Failure;
+    /**
+     * Request failed
+     */
+    429: Failure;
+    /**
+     * Request failed
+     */
+    500: Failure;
+    /**
+     * Request failed
+     */
+    503: Failure;
+};
+
+export type PlatformUpdateProfileError = PlatformUpdateProfileErrors[keyof PlatformUpdateProfileErrors];
+
+export type PlatformUpdateProfileResponses = {
+    /**
+     * Success
+     */
+    200: {
+        code: 'OK';
+        data: Identity;
+        requestId: string;
+    };
+};
+
+export type PlatformUpdateProfileResponse = PlatformUpdateProfileResponses[keyof PlatformUpdateProfileResponses];
 
 export type PlatformCronListData = {
     body?: never;
@@ -4703,6 +5702,8 @@ export type UserListData = {
         pageSize?: number;
         keyword?: string;
         status?: number | null;
+        deptId?: number;
+        includeSubDepts?: boolean | null;
     };
     url: '/api/v1/users';
 };
@@ -4763,6 +5764,7 @@ export type UserListResponse = UserListResponses[keyof UserListResponses];
 
 export type UserCreateData = {
     body: {
+        deptId?: string | null;
         displayName?: string | null;
         email?: string | null;
         password: string;
@@ -4954,6 +5956,7 @@ export type UserDetailResponse = UserDetailResponses[keyof UserDetailResponses];
 
 export type UserPatchData = {
     body: {
+        deptId?: string | null;
         displayName?: string | null;
         email?: string | null;
         phone?: string | null;

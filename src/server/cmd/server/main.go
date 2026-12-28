@@ -21,6 +21,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/notification"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/authz"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
@@ -37,7 +38,7 @@ import (
 type ReadyCheck func(context.Context) error
 
 // handler 组装可替换双引擎路由、健康探针、Prometheus 指标与统一外层中间件链。
-func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics.Registry, ready *atomic.Bool, checks []ReadyCheck) (http.Handler, error) {
+func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics.Registry, ready *atomic.Bool, checks []ReadyCheck, extra ...httpapi.Route) (http.Handler, error) {
 	build, err := httpapi.SelectEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -64,6 +65,7 @@ func handler(cfg config.HTTP, reg *httpapi.Registry, log *zap.Logger, m *metrics
 		httpapi.Route{Method: http.MethodGet, Path: "/readyz", H: readiness},
 		httpapi.Route{Method: http.MethodGet, Path: "/metrics", H: m.Handler()},
 	)
+	routes = append(routes, extra...)
 	h, err := build(routes)
 	if err != nil {
 		return nil, err
@@ -226,9 +228,14 @@ func run() error {
 		log.Warn("未配置 storage.bucket，文件直传模块将以不可用状态运行")
 	}
 
-	// 7. 装配业务服务、异步操作审计队列与全部路由
+	// 7. 装配业务服务、实时通知 SSE Hub、异步操作审计队列与全部路由
+	notifyHub := notification.NewHub(natsConn, log)
+	if err := notifyHub.Start(syncCtx); err != nil {
+		log.Warn("启动实时通知中心失败，客户端将自动降级为轮询", zap.Error(err))
+	}
 	auditSink := audit.NewOperationLogSink(database, ids, 1024)
 	authSvc := auth.NewService(cfg.Auth, database, rdb, ids)
+	authSvc.SetStorage(storeProvider)
 	tenantSvc := tenant.NewService(database, ids, authSvc)
 
 	reg, err := operations(cfg, appDeps{
@@ -243,6 +250,7 @@ func run() error {
 		Storage:    storeProvider,
 	})
 	if err != nil {
+		notifyHub.Close()
 		stopBackground()
 		_ = auditSink.Close()
 		return err
@@ -256,8 +264,10 @@ func run() error {
 	}
 	var ready atomic.Bool
 	c := cfg.HTTP
-	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{func(context.Context) error { return ids.Healthy() }, database.PingPrimary, redisReady})
+	streamRoute := notification.StreamRoute(notifyHub, authSvc.TenantAuthMiddleware())
+	h, err := handler(c, reg, log, m, &ready, []ReadyCheck{func(context.Context) error { return ids.Healthy() }, database.PingPrimary, redisReady}, streamRoute)
 	if err != nil {
+		notifyHub.Close()
 		stopBackground()
 		_ = auditSink.Close()
 		return err
@@ -284,6 +294,7 @@ func run() error {
 	go func() { done <- srv.ListenAndServe() }()
 	select {
 	case err := <-done:
+		notifyHub.Close()
 		stopBackground()
 		_ = auditSink.Close()
 		if natsClient != nil {
@@ -291,8 +302,9 @@ func run() error {
 		}
 		return err
 	case <-ctx.Done():
-		// 优雅停机顺序：撤 readiness -> 摘流等待 -> 限时 Shutdown -> 停权限同步与指标采样 -> 排空审计 -> Drain NATS -> 关池
+		// 优雅停机顺序：撤 readiness -> 关闭 SSE 长连接 -> 摘流等待 -> 限时 Shutdown -> 停权限同步与指标采样 -> 排空审计 -> Drain NATS -> 关池
 		ready.Store(false)
+		notifyHub.Close()
 	}
 	time.Sleep(c.DrainDelay)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), c.ShutdownTimeout)

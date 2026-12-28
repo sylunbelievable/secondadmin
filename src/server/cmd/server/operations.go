@@ -13,10 +13,12 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/audit"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/cron"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/department"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/dictionary"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/file"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/menu"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/notification"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/tenant"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/user"
@@ -117,6 +119,8 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 				"userCreate",
 				"roleCreate",
 				"createTenant",
+				"deptCreate",
+				"notificationDispatch",
 			} {
 				reg.OperationMiddleware[opID] = append(reg.OperationMiddleware[opID], idem)
 			}
@@ -180,7 +184,10 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 	if deps.Auth != nil {
 		revoker = deps.Auth
 	}
-	if err := user.Register(reg, deps.DB, deps.IDs, revoker); err != nil {
+	if err := user.Register(reg, deps.DB, deps.IDs, revoker, deps.Storage); err != nil {
+		return nil, err
+	}
+	if err := department.Register(reg, deps.DB, deps.IDs); err != nil {
 		return nil, err
 	}
 	if err := role.Register(reg, deps.DB, deps.IDs); err != nil {
@@ -205,6 +212,9 @@ func operations(c config.Config, deps appDeps) (*httpapi.Registry, error) {
 		return nil, err
 	}
 	if err := cron.Register(reg, deps.DB, deps.IDs, nil); err != nil {
+		return nil, err
+	}
+	if err := notification.Register(reg, deps.DB, deps.IDs); err != nil {
 		return nil, err
 	}
 	return reg, nil

@@ -121,11 +121,17 @@ var baselineAPIs = []seedAPI{
 	{"cron.update", "cron", "PATCH", "/api/v1/cron-jobs/:id", "更新租户定时任务"},
 	{"cron.delete", "cron", "DELETE", "/api/v1/cron-jobs/:id", "删除租户定时任务"},
 	{"cron.run", "cron", "POST", "/api/v1/cron-jobs/:id/run", "立即触发租户定时任务"},
+	{"departments.list", "department", "GET", "/api/v1/departments", "查询部门列表"},
+	{"departments.create", "department", "POST", "/api/v1/departments", "创建部门"},
+	{"departments.update", "department", "PATCH", "/api/v1/departments/:id", "更新部门"},
+	{"departments.delete", "department", "DELETE", "/api/v1/departments/:id", "删除部门"},
+	{"notifications.dispatch", "notification", "POST", "/api/v1/notifications/dispatch", "派发通知与倒计时待办"},
 }
 
 var baselineMenus = []seedMenu{
 	{Code: "dashboard", Name: "工作台", Path: "/dashboard", Component: "dashboard/index", Icon: "DashboardOutlined", Type: 2, Sort: 1},
 	{Code: "system", Name: "系统管理", Path: "/system", Icon: "SettingOutlined", Type: 1, Sort: 10},
+	{Code: "system.departments", ParentCode: "system", Name: "部门管理", Path: "/system/departments", Component: "departments/index", Icon: "ApartmentOutlined", Permission: "departments:read", Type: 2, Sort: 10},
 	{Code: "system.users", ParentCode: "system", Name: "用户管理", Path: "/system/users", Component: "users/index", Icon: "UserOutlined", Permission: "users:read", Type: 2, Sort: 11},
 	{Code: "system.roles", ParentCode: "system", Name: "角色权限", Path: "/system/roles", Component: "roles/index", Icon: "SafetyOutlined", Permission: "roles:read", Type: 2, Sort: 12},
 	{Code: "system.dictionaries", ParentCode: "system", Name: "数据字典", Path: "/system/dictionaries", Component: "dictionaries/index", Icon: "BookOutlined", Permission: "dictionaries:read", Type: 2, Sort: 13},
@@ -133,6 +139,7 @@ var baselineMenus = []seedMenu{
 	{Code: "system.jobs", ParentCode: "system", Name: "异步任务", Path: "/system/jobs", Component: "jobs/index", Icon: "ScheduleOutlined", Permission: "jobs:read", Type: 2, Sort: 15},
 	{Code: "system.cron", ParentCode: "system", Name: "定时任务", Path: "/system/cron", Component: "cron/index", Icon: "ClockCircleOutlined", Permission: "cron:read", Type: 2, Sort: 16},
 	{Code: "system.audit", ParentCode: "system", Name: "审计日志", Path: "/system/audit", Component: "logs/index", Icon: "AuditOutlined", Permission: "audit:read", Type: 2, Sort: 17},
+	{Code: "notifications", Name: "消息中心", Path: "/notifications", Component: "notifications/index", Icon: "BellOutlined", Permission: "notifications:read", Type: 2, Sort: 18},
 }
 
 // bootstrap 以幂等事务初始化平台超管、默认租户、租户管理员角色及默认菜单/API 绑定。
