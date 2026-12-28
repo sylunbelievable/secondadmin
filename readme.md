@@ -297,3 +297,9 @@ make release-check
 ```
 
 更多工程约束（代码注释、分层边界、前端状态归属、可访问性等）见 [AGENTS.md](./AGENTS.md)。
+
+---
+
+## 6. 开源协议
+
+本项目基于 [Apache License 2.0](./LICENSE) 开源，版权归属说明见 [NOTICE](./NOTICE)。
