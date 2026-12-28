@@ -19,16 +19,18 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/logger"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/storage"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi/middleware"
 )
 
 // Service 统一管理租户与平台认证，两个身份域使用独立会话空间。
 type Service struct {
-	cfg config.Auth
-	db  *db.DB
-	rdb redis.UniversalClient
-	ids *idgen.Generator
-	box cipher.AEAD
+	cfg      config.Auth
+	db       *db.DB
+	rdb      redis.UniversalClient
+	ids      *idgen.Generator
+	box      cipher.AEAD
+	provider storage.Provider
 }
 
 // NewService 复制可信域名映射，避免请求期间修改配置。
@@ -38,7 +40,7 @@ func NewService(cfg config.Auth, d *db.DB, r redis.UniversalClient, ids *idgen.G
 		domains[normalize(host)] = normalize(code)
 	}
 	cfg.TrustedTenantDomains = domains
-	return &Service{cfg, d, r, ids, refreshBox(cfg.JWTSecret)}
+	return &Service{cfg: cfg, db: d, rdb: r, ids: ids, box: refreshBox(cfg.JWTSecret)}
 }
 
 func normalize(v string) string { return strings.ToLower(strings.TrimSpace(v)) }
@@ -52,6 +54,7 @@ type tenantSummary struct {
 	ExpiresAt      *time.Time `json:"expiresAt"`
 }
 type account struct {
+	Avatar                              Avatar `gorm:"serializer:json"`
 	SessionVersion                      int64
 	ID                                  uint64
 	Username, DisplayName, PasswordHash string
@@ -59,6 +62,8 @@ type account struct {
 	Status                              int
 }
 type identity struct {
+	Avatar      Avatar         `json:"avatar"`
+	AvatarURL   string         `json:"avatarUrl,omitempty"`
 	Principal   Principal      `json:"principal"`
 	DisplayName string         `json:"displayName"`
 	Tenant      *tenantSummary `json:"tenant,omitempty"`
@@ -210,6 +215,7 @@ func (s *Service) current(ctx context.Context, p Principal, ver sessionVersions)
 			return apperr.Unauthorized("")
 		}
 		me.DisplayName = a.DisplayName
+		me.Avatar = a.Avatar
 		me.Tenant = t
 		return nil
 	})
