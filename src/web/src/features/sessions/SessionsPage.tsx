@@ -131,7 +131,7 @@ export function Devices({
         <Table<SessionInfo>
           rowKey="sessionId"
           pagination={false}
-          scroll={{ x: "max-content" }}
+          scroll={{ x: "max-content", y: 360 }}
           dataSource={rows}
           loading={list.isRefetching}
           locale={{ emptyText: <StatusView kind="empty" /> }}

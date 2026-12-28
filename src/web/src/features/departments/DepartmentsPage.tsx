@@ -19,7 +19,7 @@ import {
   Table,
   TreeSelect,
 } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   type Record as Dept,
   type DeptCreateData,
@@ -32,6 +32,7 @@ import {
 } from "@/api/generated";
 import { FormDrawer } from "@/components/pro/FormDrawer";
 import { Permission } from "@/components/pro/Permission";
+import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
 import {
   Filters,
@@ -211,6 +212,8 @@ export function DepartmentsPage() {
   const search = route.useSearch(),
     navigate = route.useNavigate();
   const [draft, setDraft] = useState<Partial<Dept>>();
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const scrollY = useTableScrollY(tableWrapRef, { hasPagination: false });
   const qc = useQueryClient();
   const { message } = App.useApp();
   const { keyword, status } = search;
@@ -253,47 +256,51 @@ export function DepartmentsPage() {
         {list.error ? (
           <StatusView kind="server-error" onRetry={() => void list.refetch()} />
         ) : (
-          <Table<Node>
-            key={JSON.stringify(search) + !!list.data}
-            rowKey="id"
-            pagination={false}
-            scroll={{ x: "max-content" }}
-            expandable={{ defaultExpandAllRows: true }}
-            loading={list.isFetching}
-            dataSource={list.data && departmentTree(list.data)}
-            columns={[
-              { title: "部门名称", dataIndex: "name" },
-              { title: "编码", dataIndex: "code" },
-              { title: "负责人", dataIndex: "leaderName" },
-              { title: "成员数", dataIndex: "userCount" },
-              { title: "联系电话", dataIndex: "phone" },
-              { title: "排序", dataIndex: "sort" },
-              statusColumn,
-              {
-                title: "操作",
-                render: (_, row) => (
-                  <Space>
-                    <Permission code="departments:create">
-                      <Button onClick={() => create(row.id)}>新建子部门</Button>
-                    </Permission>
-                    <Permission code="departments:update">
-                      <Button onClick={() => setDraft(row)}>编辑</Button>
-                    </Permission>
-                    <Permission code="departments:delete">
-                      <Popconfirm
-                        title={`删除部门 ${row.name}？`}
-                        onConfirm={() => remove.mutate(row.id)}
-                      >
-                        <Button danger disabled={remove.isPending}>
-                          删除
+          <div ref={tableWrapRef}>
+            <Table<Node>
+              key={JSON.stringify(search) + !!list.data}
+              rowKey="id"
+              pagination={false}
+              scroll={{ x: "max-content", y: scrollY }}
+              expandable={{ defaultExpandAllRows: true }}
+              loading={list.isFetching}
+              dataSource={list.data && departmentTree(list.data)}
+              columns={[
+                { title: "部门名称", dataIndex: "name" },
+                { title: "编码", dataIndex: "code" },
+                { title: "负责人", dataIndex: "leaderName" },
+                { title: "成员数", dataIndex: "userCount" },
+                { title: "联系电话", dataIndex: "phone" },
+                { title: "排序", dataIndex: "sort" },
+                statusColumn,
+                {
+                  title: "操作",
+                  render: (_, row) => (
+                    <Space>
+                      <Permission code="departments:create">
+                        <Button onClick={() => create(row.id)}>
+                          新建子部门
                         </Button>
-                      </Popconfirm>
-                    </Permission>
-                  </Space>
-                ),
-              },
-            ]}
-          />
+                      </Permission>
+                      <Permission code="departments:update">
+                        <Button onClick={() => setDraft(row)}>编辑</Button>
+                      </Permission>
+                      <Permission code="departments:delete">
+                        <Popconfirm
+                          title={`删除部门 ${row.name}？`}
+                          onConfirm={() => remove.mutate(row.id)}
+                        >
+                          <Button danger disabled={remove.isPending}>
+                            删除
+                          </Button>
+                        </Popconfirm>
+                      </Permission>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          </div>
         )}
       </Flex>
       {draft && (

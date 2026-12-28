@@ -1,7 +1,8 @@
 import { Card, Flex, Spin, Table, type TableProps } from "antd";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { StatusView } from "../status/StatusView";
 import styles from "./DataTableCard.module.css";
+import { useTableScrollY } from "./useTableScrollY";
 
 /** 分页和排序受控，由调用方从路由读取并通过导航更新。 */
 export type TableSearch = {
@@ -10,7 +11,7 @@ export type TableSearch = {
   sort?: string;
   order?: "ascend" | "descend";
 };
-/** 查询工具栏与表格共享状态，后台刷新保留现有行。 */
+/** 查询工具栏与表格共享状态，后台刷新保留现有行；表格内容区自适应视口内部滚动并始终露出分页。 */
 export function DataTableCard<T extends object>({
   title,
   toolbar,
@@ -33,6 +34,8 @@ export function DataTableCard<T extends object>({
   total: number;
   onSearchChange: (next: TableSearch) => void;
 }) {
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const scrollY = useTableScrollY(tableWrapRef, { hasPagination: true });
   return (
     <Card
       title={title}
@@ -46,42 +49,46 @@ export function DataTableCard<T extends object>({
       {error ? (
         <StatusView kind="server-error" onRetry={onRetry} />
       ) : (
-        <Table<T>
-          scroll={{ x: "max-content" }}
-          {...table}
-          loading={loading}
-          locale={{
-            ...table.locale,
-            emptyText: loading ? null : (
-              <StatusView kind="empty" description="请尝试调整筛选条件" />
-            ),
-          }}
-          pagination={{
-            current: search.page,
-            pageSize: search.pageSize,
-            total,
-            showSizeChanger: true,
-          }}
-          onChange={(pagination, _, sorter, extra) => {
-            const item = Array.isArray(sorter) ? sorter[0] : sorter;
-            const key = item?.columnKey ?? item?.field;
-            onSearchChange({
-              ...search,
-              page:
-                extra.action === "sort" ||
-                pagination.pageSize !== search.pageSize
-                  ? 1
-                  : (pagination.current ?? 1),
-              pageSize: pagination.pageSize ?? search.pageSize,
-              ...(extra.action === "sort"
-                ? {
-                    sort: item?.order && key != null ? String(key) : undefined,
-                    order: item?.order ?? undefined,
-                  }
-                : {}),
-            });
-          }}
-        />
+        <div ref={tableWrapRef} className={styles.tableWrap}>
+          <Table<T>
+            {...table}
+            scroll={{ x: "max-content", y: scrollY, ...table.scroll }}
+            loading={loading}
+            locale={{
+              ...table.locale,
+              emptyText: loading ? null : (
+                <StatusView kind="empty" description="请尝试调整筛选条件" />
+              ),
+            }}
+            pagination={{
+              current: search.page,
+              pageSize: search.pageSize,
+              total,
+              showSizeChanger: true,
+              showTotal: (count) => `共 ${count} 条`,
+            }}
+            onChange={(pagination, _, sorter, extra) => {
+              const item = Array.isArray(sorter) ? sorter[0] : sorter;
+              const key = item?.columnKey ?? item?.field;
+              onSearchChange({
+                ...search,
+                page:
+                  extra.action === "sort" ||
+                  pagination.pageSize !== search.pageSize
+                    ? 1
+                    : (pagination.current ?? 1),
+                pageSize: pagination.pageSize ?? search.pageSize,
+                ...(extra.action === "sort"
+                  ? {
+                      sort:
+                        item?.order && key != null ? String(key) : undefined,
+                      order: item?.order ?? undefined,
+                    }
+                  : {}),
+              });
+            }}
+          />
+        </div>
       )}
     </Card>
   );

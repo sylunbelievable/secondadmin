@@ -238,22 +238,29 @@ export function UsersPage() {
             ) : (
               <Spin spinning={depts.isFetching}>
                 {depts.data && (
-                  <Tree
-                    defaultExpandAll
-                    selectedKeys={[search.deptId ?? "all"]}
-                    treeData={[
-                      { key: "all", title: "全部部门", children: tree },
-                    ]}
-                    onSelect={(keys) =>
-                      change({
-                        deptId:
-                          keys.length && keys[0] !== "all"
-                            ? String(keys[0])
-                            : undefined,
-                        page: 1,
-                      })
-                    }
-                  />
+                  <div
+                    style={{
+                      maxHeight: small ? 180 : "calc(100dvh - 230px)",
+                      overflowY: "auto",
+                    }}
+                  >
+                    <Tree
+                      defaultExpandAll
+                      selectedKeys={[search.deptId ?? "all"]}
+                      treeData={[
+                        { key: "all", title: "全部部门", children: tree },
+                      ]}
+                      onSelect={(keys) =>
+                        change({
+                          deptId:
+                            keys.length && keys[0] !== "all"
+                              ? String(keys[0])
+                              : undefined,
+                          page: 1,
+                        })
+                      }
+                    />
+                  </div>
                 )}
               </Spin>
             )}

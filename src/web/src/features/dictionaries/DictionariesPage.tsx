@@ -14,7 +14,7 @@ import {
   Table,
   Tag,
 } from "antd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import {
@@ -34,6 +34,7 @@ import {
 import { DataTableCard } from "@/components/pro/DataTableCard";
 import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";
+import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
 import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
 import { Filters, sdkId, TextFilter } from "../logs/ops";
@@ -215,6 +216,11 @@ function Actions({ row }: { row: DictionaryRecord | ItemRecord }) {
 }
 function Items({ id }: { id: string }) {
   const [open, setOpen] = useState(false);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const scrollY = useTableScrollY(tableWrapRef, {
+    hasPagination: false,
+    bottomReserve: 32,
+  });
   const items = useQuery({
     queryKey: ["dictionaryItems", id],
     queryFn: async ({ signal }) =>
@@ -238,24 +244,26 @@ function Items({ id }: { id: string }) {
         </Button>
       </Permission>
       {items.isRefetching && <Spin aria-label="刷新中" />}
-      <Table<ItemRecord>
-        rowKey="id"
-        loading={items.isPending}
-        dataSource={items.data ?? []}
-        pagination={false}
-        scroll={{ x: "max-content" }}
-        locale={{
-          emptyText: items.isPending ? null : <StatusView kind="empty" />,
-        }}
-        columns={[
-          { title: "标签", dataIndex: "label" },
-          { title: "值", dataIndex: "value" },
-          { title: "排序", dataIndex: "sort" },
-          statusColumn,
-          { title: "备注", dataIndex: "remark" },
-          { title: "操作", render: (_, row) => <Actions row={row} /> },
-        ]}
-      />
+      <div ref={tableWrapRef}>
+        <Table<ItemRecord>
+          rowKey="id"
+          loading={items.isPending}
+          dataSource={items.data ?? []}
+          pagination={false}
+          scroll={{ x: "max-content", y: scrollY }}
+          locale={{
+            emptyText: items.isPending ? null : <StatusView kind="empty" />,
+          }}
+          columns={[
+            { title: "标签", dataIndex: "label" },
+            { title: "值", dataIndex: "value" },
+            { title: "排序", dataIndex: "sort" },
+            statusColumn,
+            { title: "备注", dataIndex: "remark" },
+            { title: "操作", render: (_, row) => <Actions row={row} /> },
+          ]}
+        />
+      </div>
       {open && <Editor parent={id} close={() => setOpen(false)} />}
     </>
   );

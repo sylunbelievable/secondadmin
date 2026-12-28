@@ -19,8 +19,7 @@ import {
   Tag,
   TreeSelect,
 } from "antd";
-import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import {
   type MenuCreateData,
   menuCreate,
@@ -29,6 +28,7 @@ import {
   menuRemove,
 } from "@/api/generated";
 import { FormDrawer } from "@/components/pro/FormDrawer";
+import { useTableScrollY } from "@/components/pro/useTableScrollY";
 import { StatusView } from "@/components/status/StatusView";
 import {
   recordPath,
@@ -55,6 +55,8 @@ const types = Object.entries(menuTypeMeta).map(([value, meta]) => ({
 /** 平台菜单目录，编辑时禁止选择自身或后代。 */
 export function MenusPage() {
   const [edit, setEdit] = useState<MenuNode | null>();
+  const tableWrapRef = useRef<HTMLDivElement>(null);
+  const scrollY = useTableScrollY(tableWrapRef, { hasPagination: false });
   const initial = useMemo(
     () =>
       edit
@@ -100,53 +102,55 @@ export function MenusPage() {
       {list.error ? (
         <StatusView kind="server-error" onRetry={() => void list.refetch()} />
       ) : (
-        <Table<MenuNode>
-          rowKey="id"
-          pagination={false}
-          loading={list.isPending}
-          scroll={{ x: "max-content" }}
-          dataSource={menuTree(list.data ?? [])}
-          columns={[
-            { title: "名称", dataIndex: "name" },
-            { title: "编码", dataIndex: "code" },
-            {
-              title: "类型",
-              render: (_, m) => {
-                const meta = menuTypeMeta[m.type];
-                return meta ? (
-                  <Tag icon={meta.icon} color={meta.color}>
-                    {meta.label}
-                  </Tag>
-                ) : (
-                  <Tag>{m.type}</Tag>
-                );
+        <div ref={tableWrapRef}>
+          <Table<MenuNode>
+            rowKey="id"
+            pagination={false}
+            loading={list.isPending}
+            scroll={{ x: "max-content", y: scrollY }}
+            dataSource={menuTree(list.data ?? [])}
+            columns={[
+              { title: "名称", dataIndex: "name" },
+              { title: "编码", dataIndex: "code" },
+              {
+                title: "类型",
+                render: (_, m) => {
+                  const meta = menuTypeMeta[m.type];
+                  return meta ? (
+                    <Tag icon={meta.icon} color={meta.color}>
+                      {meta.label}
+                    </Tag>
+                  ) : (
+                    <Tag>{m.type}</Tag>
+                  );
+                },
               },
-            },
-            { title: "路径", dataIndex: "path" },
-            { title: "排序", dataIndex: "sort" },
-            {
-              title: "可见性",
-              render: (_, m) => (m.visible ? "显示" : "隐藏"),
-            },
-            statusColumn,
-            {
-              title: "操作",
-              render: (_, m) => (
-                <Space>
-                  <Button onClick={() => setEdit(m)}>编辑</Button>
-                  <Popconfirm
-                    title={`删除菜单 ${m.name}？`}
-                    onConfirm={() => remove.mutate(m.id)}
-                  >
-                    <Button danger disabled={remove.isPending}>
-                      删除
-                    </Button>
-                  </Popconfirm>
-                </Space>
-              ),
-            },
-          ]}
-        />
+              { title: "路径", dataIndex: "path" },
+              { title: "排序", dataIndex: "sort" },
+              {
+                title: "可见性",
+                render: (_, m) => (m.visible ? "显示" : "隐藏"),
+              },
+              statusColumn,
+              {
+                title: "操作",
+                render: (_, m) => (
+                  <Space>
+                    <Button onClick={() => setEdit(m)}>编辑</Button>
+                    <Popconfirm
+                      title={`删除菜单 ${m.name}？`}
+                      onConfirm={() => remove.mutate(m.id)}
+                    >
+                      <Button danger disabled={remove.isPending}>
+                        删除
+                      </Button>
+                    </Popconfirm>
+                  </Space>
+                ),
+              },
+            ]}
+          />
+        </div>
       )}
       {edit !== undefined && (
         <FormDrawer<MenuCreateData["body"]>
