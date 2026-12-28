@@ -19,9 +19,11 @@ import { Route as AppSystemRolesRouteImport } from './routes/_app/system/roles'
 import { Route as AppSystemJobsRouteImport } from './routes/_app/system/jobs'
 import { Route as AppSystemFilesRouteImport } from './routes/_app/system/files'
 import { Route as AppSystemDictionariesRouteImport } from './routes/_app/system/dictionaries'
+import { Route as AppSystemCronRouteImport } from './routes/_app/system/cron'
 import { Route as AppSystemAuditRouteImport } from './routes/_app/system/audit'
 import { Route as AppPlatformTenantsRouteImport } from './routes/_app/platform/tenants'
 import { Route as AppPlatformMenusRouteImport } from './routes/_app/platform/menus'
+import { Route as AppPlatformCronRouteImport } from './routes/_app/platform/cron'
 import { Route as AppPlatformAuditRouteImport } from './routes/_app/platform/audit'
 import { Route as AppPlatformApisRouteImport } from './routes/_app/platform/apis'
 
@@ -74,6 +76,11 @@ const AppSystemDictionariesRoute = AppSystemDictionariesRouteImport.update({
   path: '/system/dictionaries',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSystemCronRoute = AppSystemCronRouteImport.update({
+  id: '/system/cron',
+  path: '/system/cron',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSystemAuditRoute = AppSystemAuditRouteImport.update({
   id: '/system/audit',
   path: '/system/audit',
@@ -87,6 +94,11 @@ const AppPlatformTenantsRoute = AppPlatformTenantsRouteImport.update({
 const AppPlatformMenusRoute = AppPlatformMenusRouteImport.update({
   id: '/platform/menus',
   path: '/platform/menus',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPlatformCronRoute = AppPlatformCronRouteImport.update({
+  id: '/platform/cron',
+  path: '/platform/cron',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPlatformAuditRoute = AppPlatformAuditRouteImport.update({
@@ -107,9 +119,11 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AppProfileRoute
   '/platform/apis': typeof AppPlatformApisRoute
   '/platform/audit': typeof AppPlatformAuditRoute
+  '/platform/cron': typeof AppPlatformCronRoute
   '/platform/menus': typeof AppPlatformMenusRoute
   '/platform/tenants': typeof AppPlatformTenantsRoute
   '/system/audit': typeof AppSystemAuditRoute
+  '/system/cron': typeof AppSystemCronRoute
   '/system/dictionaries': typeof AppSystemDictionariesRoute
   '/system/files': typeof AppSystemFilesRoute
   '/system/jobs': typeof AppSystemJobsRoute
@@ -123,9 +137,11 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/platform/apis': typeof AppPlatformApisRoute
   '/platform/audit': typeof AppPlatformAuditRoute
+  '/platform/cron': typeof AppPlatformCronRoute
   '/platform/menus': typeof AppPlatformMenusRoute
   '/platform/tenants': typeof AppPlatformTenantsRoute
   '/system/audit': typeof AppSystemAuditRoute
+  '/system/cron': typeof AppSystemCronRoute
   '/system/dictionaries': typeof AppSystemDictionariesRoute
   '/system/files': typeof AppSystemFilesRoute
   '/system/jobs': typeof AppSystemJobsRoute
@@ -141,9 +157,11 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/platform/apis': typeof AppPlatformApisRoute
   '/_app/platform/audit': typeof AppPlatformAuditRoute
+  '/_app/platform/cron': typeof AppPlatformCronRoute
   '/_app/platform/menus': typeof AppPlatformMenusRoute
   '/_app/platform/tenants': typeof AppPlatformTenantsRoute
   '/_app/system/audit': typeof AppSystemAuditRoute
+  '/_app/system/cron': typeof AppSystemCronRoute
   '/_app/system/dictionaries': typeof AppSystemDictionariesRoute
   '/_app/system/files': typeof AppSystemFilesRoute
   '/_app/system/jobs': typeof AppSystemJobsRoute
@@ -159,9 +177,11 @@ export interface FileRouteTypes {
     | '/profile'
     | '/platform/apis'
     | '/platform/audit'
+    | '/platform/cron'
     | '/platform/menus'
     | '/platform/tenants'
     | '/system/audit'
+    | '/system/cron'
     | '/system/dictionaries'
     | '/system/files'
     | '/system/jobs'
@@ -175,9 +195,11 @@ export interface FileRouteTypes {
     | '/'
     | '/platform/apis'
     | '/platform/audit'
+    | '/platform/cron'
     | '/platform/menus'
     | '/platform/tenants'
     | '/system/audit'
+    | '/system/cron'
     | '/system/dictionaries'
     | '/system/files'
     | '/system/jobs'
@@ -192,9 +214,11 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/platform/apis'
     | '/_app/platform/audit'
+    | '/_app/platform/cron'
     | '/_app/platform/menus'
     | '/_app/platform/tenants'
     | '/_app/system/audit'
+    | '/_app/system/cron'
     | '/_app/system/dictionaries'
     | '/_app/system/files'
     | '/_app/system/jobs'
@@ -280,6 +304,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSystemDictionariesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/system/cron': {
+      id: '/_app/system/cron'
+      path: '/system/cron'
+      fullPath: '/system/cron'
+      preLoaderRoute: typeof AppSystemCronRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/system/audit': {
       id: '/_app/system/audit'
       path: '/system/audit'
@@ -299,6 +330,13 @@ declare module '@tanstack/react-router' {
       path: '/platform/menus'
       fullPath: '/platform/menus'
       preLoaderRoute: typeof AppPlatformMenusRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/platform/cron': {
+      id: '/_app/platform/cron'
+      path: '/platform/cron'
+      fullPath: '/platform/cron'
+      preLoaderRoute: typeof AppPlatformCronRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/platform/audit': {
@@ -323,9 +361,11 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppPlatformApisRoute: typeof AppPlatformApisRoute
   AppPlatformAuditRoute: typeof AppPlatformAuditRoute
+  AppPlatformCronRoute: typeof AppPlatformCronRoute
   AppPlatformMenusRoute: typeof AppPlatformMenusRoute
   AppPlatformTenantsRoute: typeof AppPlatformTenantsRoute
   AppSystemAuditRoute: typeof AppSystemAuditRoute
+  AppSystemCronRoute: typeof AppSystemCronRoute
   AppSystemDictionariesRoute: typeof AppSystemDictionariesRoute
   AppSystemFilesRoute: typeof AppSystemFilesRoute
   AppSystemJobsRoute: typeof AppSystemJobsRoute
@@ -338,9 +378,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppPlatformApisRoute: AppPlatformApisRoute,
   AppPlatformAuditRoute: AppPlatformAuditRoute,
+  AppPlatformCronRoute: AppPlatformCronRoute,
   AppPlatformMenusRoute: AppPlatformMenusRoute,
   AppPlatformTenantsRoute: AppPlatformTenantsRoute,
   AppSystemAuditRoute: AppSystemAuditRoute,
+  AppSystemCronRoute: AppSystemCronRoute,
   AppSystemDictionariesRoute: AppSystemDictionariesRoute,
   AppSystemFilesRoute: AppSystemFilesRoute,
   AppSystemJobsRoute: AppSystemJobsRoute,

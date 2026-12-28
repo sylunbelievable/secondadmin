@@ -13,6 +13,7 @@ import {
   Descriptions,
   Drawer,
   Form,
+  Input,
   Popconfirm,
   Select,
   Skeleton,
@@ -22,11 +23,23 @@ import {
   Typography,
 } from "antd";
 import { type ReactNode, useState } from "react";
-import { type JobItem, jobGet, jobList, jobReplay } from "@/api/generated";
+import { z } from "zod";
+import { newIdempotencyKey } from "@/api/client";
+import {
+  fileDownloadUrl,
+  type JobExportUsersData,
+  type JobItem,
+  jobExportUsers,
+  jobGet,
+  jobList,
+  jobReplay,
+} from "@/api/generated";
 import { DataTableCard } from "@/components/pro/DataTableCard";
+import { FormModal } from "@/components/pro/FormModal";
 import { Permission } from "@/components/pro/Permission";
 import { StatusView } from "@/components/status/StatusView";
-import { Filters, pageProps, TextFilter } from "../logs/ops";
+import { applyServerFieldErrors, zodRule } from "@/lib/zodRule";
+import { decimalId, Filters, pageProps, sdkId, TextFilter } from "../logs/ops";
 
 const route = getRouteApi("/_app/system/jobs");
 const states: Record<string, [string, string, ReactNode]> = {
@@ -52,9 +65,120 @@ function statusTag(status: string) {
     </Tag>
   );
 }
-function JobDetail({ id }: { id: string }) {
+const exportFileSchema = z.object({
+  fileId: decimalId,
+  fileName: z.string().optional().catch(undefined),
+  rowCount: z.int().nonnegative().optional().catch(undefined),
+});
+/** 只接受无损的十进制文件编号，忽略无效的附加信息。 */
+export function extractExportFileId(
+  result: unknown,
+): { fileId: string; fileName?: string; rowCount?: number } | null {
+  const parsed = exportFileSchema.safeParse(result);
+  return parsed.success ? parsed.data : null;
+}
+function DownloadButton({
+  job,
+  primary = false,
+}: {
+  job: JobItem;
+  primary?: boolean;
+}) {
+  const { message } = App.useApp();
+  const download = useMutation({
+    mutationFn: async (fileId: string) =>
+      (
+        await fileDownloadUrl({
+          path: { id: sdkId(fileId) },
+          throwOnError: true,
+        })
+      ).data.data,
+    onSuccess: ({ url }) => {
+      window.open(url, "_blank", "noopener,noreferrer");
+    },
+    onError: (e) => void message.error(e.message),
+  });
+  const file = job.status === "succeeded" && extractExportFileId(job.result);
+  if (!file) return null;
+  return (
+    <Button
+      type={primary ? "primary" : "link"}
+      loading={download.isPending}
+      onClick={() => download.mutate(file.fileId)}
+    >
+      {primary ? "下载导出文件" : "下载"}
+    </Button>
+  );
+}
+type ExportFilters = JobExportUsersData["body"];
+function ExportUsers({ onCreated }: { onCreated: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [form] = Form.useForm<ExportFilters>();
+  const cache = useQueryClient();
+  const { message } = App.useApp();
+  const submit = useMutation({
+    mutationFn: async (body: ExportFilters) =>
+      (
+        await jobExportUsers({
+          body,
+          headers: { "Idempotency-Key": newIdempotencyKey() },
+          throwOnError: true,
+        })
+      ).data.data,
+    onSuccess: (job) => {
+      message.success(`导出任务已创建，任务 ID：${job.id}`);
+      setOpen(false);
+      onCreated(job.id);
+      return cache.invalidateQueries({ queryKey: ["jobs", "list"] });
+    },
+    onError: (e) => {
+      if (!applyServerFieldErrors(form, e)) message.error(e.message);
+    },
+  });
+  return (
+    <>
+      <Button type="primary" onClick={() => setOpen(true)}>
+        导出用户 CSV
+      </Button>
+      <FormModal<ExportFilters>
+        title="导出用户 CSV"
+        open={open}
+        form={form}
+        onCancel={() => setOpen(false)}
+        onFinish={(v) => submit.mutate(v)}
+        confirmLoading={submit.isPending}
+      >
+        <Form.Item
+          name="keyword"
+          label="用户关键词"
+          htmlFor="export-keyword"
+          rules={[zodRule(z.string().optional())]}
+        >
+          <Input id="export-keyword" allowClear />
+        </Form.Item>
+        <Form.Item
+          name="status"
+          label="用户状态"
+          htmlFor="export-status"
+          rules={[zodRule(z.int().min(0).max(2).optional())]}
+        >
+          <Select
+            id="export-status"
+            placeholder="全部"
+            options={["全部", "启用", "停用"].map((label, value) => ({
+              label,
+              value,
+            }))}
+          />
+        </Form.Item>
+      </FormModal>
+    </>
+  );
+}
+function JobDetail({ id, interval }: { id: string; interval: number }) {
   const detail = useQuery({
     queryKey: ["jobs", "detail", id],
+    refetchInterval: interval || false,
     queryFn: async ({ signal }) =>
       (await jobGet({ signal, path: { id }, throwOnError: true })).data.data,
   });
@@ -83,6 +207,11 @@ function JobDetail({ id }: { id: string }) {
       <Typography>
         <pre>{JSON.stringify(row.payload, null, 2)}</pre>
       </Typography>
+      <Typography.Title level={5}>执行结果</Typography.Title>
+      <Typography>
+        <pre>{JSON.stringify(row.result ?? null, null, 2)}</pre>
+      </Typography>
+      <DownloadButton primary job={row} />
       <Typography.Title level={5}>最近错误</Typography.Title>
       <Typography>
         <pre>{row.lastError || "无"}</pre>
@@ -130,7 +259,9 @@ export function JobsPage() {
   const search = route.useSearch(),
     navigate = route.useNavigate();
   const [id, setId] = useState<string>();
+  const [interval, setIntervalMs] = useState(0);
   const list = useQuery({
+    refetchInterval: interval || false,
     queryKey: ["jobs", "list", search],
     queryFn: async ({ signal }) =>
       (await jobList({ signal, query: search, throwOnError: true })).data.data,
@@ -161,6 +292,21 @@ export function JobsPage() {
                 />
               </Form.Item>
             </Filters>
+            <Space>
+              自动刷新
+              <Select
+                aria-label="自动刷新"
+                value={interval}
+                onChange={setIntervalMs}
+                options={[0, 3, 10].map((s) => ({
+                  label: s ? `${s} 秒` : "关闭",
+                  value: s * 1000,
+                }))}
+              />
+            </Space>
+            <Permission code="jobs:read">
+              <ExportUsers onCreated={setId} />
+            </Permission>
             <Button
               onClick={() => void list.refetch()}
               loading={list.isFetching}
@@ -182,6 +328,7 @@ export function JobsPage() {
                 <Button type="link" onClick={() => setId(row.id)}>
                   详情
                 </Button>
+                <DownloadButton job={row} />
                 <ReplayButton job={row} />
               </Space>
             ),
@@ -194,7 +341,7 @@ export function JobsPage() {
         onClose={() => setId(undefined)}
         size="large"
       >
-        {id && <JobDetail id={id} />}
+        {id && <JobDetail id={id} interval={interval} />}
       </Drawer>
     </>
   );

@@ -52,6 +52,7 @@ const platformPages = [
   { key: "/platform/tenants", label: "租户管理" },
   { key: "/platform/menus", label: "菜单管理" },
   { key: "/platform/apis", label: "接口管理" },
+  { key: "/platform/cron", label: "定时任务" },
   { key: "/platform/audit", label: "平台审计" },
 ];
 function navigation(platform: boolean, tree: (MenuRecord | null)[] = []) {

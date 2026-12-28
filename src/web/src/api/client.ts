@@ -197,3 +197,8 @@ client.setConfig({
   fetch: apiFetch,
   throwOnError: true,
 });
+
+/** 为每次独立提交生成幂等键，客户端重试沿用原请求头。 */
+export function newIdempotencyKey() {
+  return crypto.randomUUID();
+}
