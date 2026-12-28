@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
@@ -197,13 +198,10 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 			return system.Changed(tx.Exec(`UPDATE sys_async_jobs SET status='succeeded',last_error='',updated_at=now() WHERE tenant_id=? AND id=?`, tid, m.JobID))
 		})
 		if err != nil || !consumed {
-			// 提交返回歧义错误时先核对 sys_files 是否已落库，已落库则绝不误删正式对象。
+			// 提交返回歧义错误时必须在主库锁定任务行等待原事务落定，再核对 sys_files 是否已提交；不确定则不盲目删对象。
 			reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
-			var committed bool
-			checkErr := d.WithReadTx(reconcileCtx, func(tx *gorm.DB) error {
-				return system.Table(tx, "sys_files").Select("count(*) > 0").Where("object_key=?", key).Row().Scan(&committed)
-			})
+			committed, checkErr := reconcileExportCommit(reconcileCtx, d, tid, m.JobID, key)
 			if checkErr == nil && committed {
 				return nil
 			}
@@ -214,6 +212,20 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		}
 		return nil
 	})
+}
+
+// reconcileExportCommit 在主库租户事务内锁定任务行以等待原提交事务结束，再查询对象是否已登记，彻底避免读副本延迟误删正式文件。
+func reconcileExportCommit(ctx context.Context, d *db.DB, tid uint64, jobID uuid.UUID, objectKey string) (bool, error) {
+	var committed bool
+	txCtx := db.WithTenant(db.WithSystemBypass(ctx, ""), tid)
+	err := d.WithTx(txCtx, func(tx *gorm.DB) error {
+		var status string
+		if e := system.Table(tx, table).Select("status").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=?", jobID).Row().Scan(&status); e != nil {
+			return e
+		}
+		return system.Table(tx, "sys_files").Select("count(*) > 0").Where("object_key=?", objectKey).Row().Scan(&committed)
+	})
+	return committed, err
 }
 
 // 与普通文件上传共用租户行锁，串行检查并增加存储用量。

@@ -59,10 +59,25 @@ func TestServer(t *testing.T) {
 }
 
 func TestUploadIdempotencyTTL(t *testing.T) {
-	for _, presign := range []time.Duration{15 * time.Minute, 2 * time.Minute, 30 * time.Second} {
-		ttl := uploadIdempotencyTTL(presign)
-		if ttl <= 0 || ttl >= presign {
-			t.Fatalf("uploadIdempotencyTTL(%v) = %v must be strictly positive and shorter than presign TTL", presign, ttl)
+	cases := []struct {
+		presign, pending, want time.Duration
+	}{
+		{15 * time.Minute, time.Hour, 5 * time.Minute},
+		{15 * time.Minute, time.Minute, 30 * time.Second},
+		{2 * time.Minute, time.Hour, time.Minute},
+		{time.Second, 15 * time.Minute, 500 * time.Millisecond},
+		{0, 0, 0},
+	}
+	for _, tc := range cases {
+		ttl := uploadIdempotencyTTL(tc.presign, tc.pending)
+		if ttl != tc.want {
+			t.Fatalf("uploadIdempotencyTTL(%v, %v) = %v, want %v", tc.presign, tc.pending, ttl, tc.want)
+		}
+		if tc.want > 0 {
+			effective := min(tc.presign, tc.pending)
+			if ttl >= effective {
+				t.Fatalf("ttl %v must be strictly shorter than effective %v", ttl, effective)
+			}
 		}
 	}
 }

@@ -276,6 +276,10 @@ func TestCronPostgres(t *testing.T) {
 			}
 			// 租户导出任务参数严禁透传伪造的 requestedBy 等非白名单字段。
 			api(1, "POST", "", `{"code":"bad_owner","name":"伪造","kind":"export.users_csv","cronExpr":"0 2 * * *","payload":{"requestedBy":"99999"}}`, 400, nil)
+			// 平台任务运行中再次手动触发必须返回 409，避免新触发在本次执行结束时被清零丢失。
+			_, err = root.Exec("UPDATE sys_cron_jobs SET last_status='running',trigger_now=false,updated_at=now() WHERE id=$1", p.ID)
+			check(t, err)
+			api(0, "POST", path(p)+"/run", "", 409, nil)
 			// 模拟暂停中的平台任务领取后进程崩溃（last_status=running 且租约过期），应自动回收并补跑 trigger_now。
 			_, err = root.Exec("UPDATE sys_cron_jobs SET enabled=false,trigger_now=true,last_status='running',updated_at=now()-interval '10 minutes' WHERE id=$1", p.ID)
 			check(t, err)

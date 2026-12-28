@@ -437,8 +437,36 @@ func TestExportUsers(t *testing.T) {
 	}
 	scheduled("succeeded")
 	var key string
+	var exportedJobID string
 	check(t, root.QueryRow("SELECT object_key FROM sys_files WHERE tenant_id=3 AND owner_id=6").Scan(&key))
+	check(t, root.QueryRow("SELECT id FROM sys_async_jobs WHERE tenant_id=3 AND status='succeeded' ORDER BY created_at DESC LIMIT 1").Scan(&exportedJobID))
 	defer provider.Delete(ctx, storage.Ref{Bucket: provider.Bucket(), Key: key})
+
+	// 核对主库对账会等待原事务释放任务行锁后再判断文件是否存在，绝不会因读副本延迟或竞态误删已提交文件。
+	holder, err := root.BeginTx(ctx, nil)
+	check(t, err)
+	var locked string
+	check(t, holder.QueryRow("SELECT status FROM sys_async_jobs WHERE id=$1 FOR UPDATE", exportedJobID).Scan(&locked))
+	reconcileDone := make(chan bool, 1)
+	go func() {
+		committed, rerr := reconcileExportCommit(ctx, d, 3, uuid.MustParse(exportedJobID), key)
+		if rerr != nil {
+			t.Errorf("reconcileExportCommit 失败: %v", rerr)
+		}
+		reconcileDone <- committed
+	}()
+	select {
+	case <-reconcileDone:
+		t.Fatal("主库对账未等待任务行锁释放")
+	case <-time.After(80 * time.Millisecond):
+	}
+	check(t, holder.Commit())
+	if !<-reconcileDone {
+		t.Fatal("已提交文件被主库对账误判为未提交")
+	}
+	if committed, rerr := reconcileExportCommit(ctx, d, 3, uuid.MustParse(exportedJobID), "tenants/3/exports/missing.csv"); rerr != nil || committed {
+		t.Fatalf("未落库对象对账结果异常: committed=%v err=%v", committed, rerr)
+	}
 
 	// 超过导出行数上限时必须显式进入死信报错，禁止静默截断。
 	origMax := maxExportRows

@@ -15,6 +15,7 @@ import (
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/job"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
+	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/idgen"
 	"github.com/sylunbelievable/secondadmin/server/internal/transport/httpapi"
@@ -206,6 +207,10 @@ func (s service) run(ctx context.Context, k system.Key) (CronJobItem, error) {
 			return system.Invalid("任务类型无效")
 		}
 		if s.scope == platform {
+			// 平台任务仍在执行时拒绝重叠触发，避免正在运行的收尾逻辑清零新触发标记。
+			if row.LastStatus == "running" {
+				return apperr.Conflict("CONFLICT", "平台定时任务正在执行中，请等待本次完成后再触发")
+			}
 			u["trigger_now"] = true
 			return nil
 		}
