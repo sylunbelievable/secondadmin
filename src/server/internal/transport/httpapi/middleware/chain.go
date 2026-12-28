@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,9 +122,14 @@ func Recover(log *zap.Logger) httpapi.Middleware {
 func Timeout(d time.Duration) httpapi.Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// 事件流由连接和服务生命周期控制，普通请求仍受超时保护。
+			if r.Method == http.MethodGet && (r.URL.Path == "/api/v1/notifications/stream" || strings.Contains(r.Header.Get("Accept"), "text/event-stream")) {
+				next.ServeHTTP(w, r)
+				return
+			}
 			ctx, cancel := context.WithTimeout(r.Context(), d)
 			defer cancel()
-			// Mutate only the request copy created by RequestID so the access log sees Pattern.
+			// 仅修改请求副本，便于访问日志读取路由。
 			*r = *r.WithContext(ctx)
 			next.ServeHTTP(w, r)
 		})

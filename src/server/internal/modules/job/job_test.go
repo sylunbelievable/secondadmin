@@ -122,7 +122,7 @@ func database(t *testing.T) (*db.DB, *sql.DB) {
 	root, err := sql.Open("pgx", u.String())
 	check(t, err)
 	t.Cleanup(func() { root.Close() })
-	_, err = root.Exec("GRANT USAGE ON SCHEMA public TO " + role + "; GRANT SELECT,INSERT,UPDATE ON sys_async_jobs,sys_outbox_events,sys_users,sys_files,sys_tenants,sys_inbox_events TO " + role + "; INSERT INTO sys_tenants(id,code,name) VALUES(1,'a','A'),(2,'b','B'),(3,'c','C')")
+	_, err = root.Exec("GRANT USAGE ON SCHEMA public TO " + role + "; GRANT SELECT,INSERT,UPDATE ON sys_notifications,sys_async_jobs,sys_outbox_events,sys_users,sys_files,sys_tenants,sys_inbox_events TO " + role + "; INSERT INTO sys_tenants(id,code,name) VALUES(1,'a','A'),(2,'b','B'),(3,'c','C')")
 	check(t, err)
 	q.Set("role", role)
 	u.RawQuery = q.Encode()
@@ -378,6 +378,17 @@ func TestExportUsers(t *testing.T) {
 				t.Fatal(result)
 			}
 			var key, sum string
+			// 队列确认会再次更新任务行，改用文件行的事务编号验证原子提交。
+			var notices int
+			check(t, root.QueryRow(`SELECT count(*) FROM sys_notifications n
+ JOIN sys_files f ON f.tenant_id=n.tenant_id AND f.owner_id=n.user_id AND f.xmin=n.xmin
+ JOIN sys_async_jobs j ON j.tenant_id=n.tenant_id AND j.id::text=n.biz_id AND j.result=n.meta
+ WHERE f.id=$1 AND n.user_id=$2 AND n.biz_id=$3 AND n.category='system' AND n.biz_type=$4
+ AND n.title='用户 CSV 导出已完成' AND n.dedup_key='export-done:'||n.biz_id
+ AND n.action_url='/system/jobs?keyword='||n.biz_id`, result.FileID, tid, item.ID, JobKindExportUsersCSV).Scan(&notices))
+			if notices != 1 {
+				t.Fatal("导出完成通知未与文件原子提交")
+			}
 			check(t, root.QueryRow(`SELECT object_key,checksum_sha256 FROM sys_files WHERE id=$1 AND tenant_id=$2 AND owner_id=$2 AND status='ready' AND mime_type='text/csv' AND actual_size=$3`, result.FileID, tid, result.SizeBytes).Scan(&key, &sum))
 			ref := storage.Ref{Bucket: provider.Bucket(), Key: key}
 			defer provider.Delete(ctx, ref)
@@ -482,6 +493,11 @@ func TestExportUsers(t *testing.T) {
 	_, err = root.Exec(`UPDATE sys_tenants SET quota=jsonb_set(quota,'{maxStorageBytes}','1') WHERE id=3`)
 	check(t, err)
 	failed := scheduled("dead_letter")
+	var alerts int
+	check(t, root.QueryRow(`SELECT count(*) FROM sys_notifications WHERE tenant_id=3 AND user_id=6 AND category='alert' AND biz_id IN ($1,$2)`, overflowID, failed).Scan(&alerts))
+	if alerts != 2 {
+		t.Fatal("缺少导出失败通知")
+	}
 	select {
 	case ref := <-tracked.removed:
 		if _, err := provider.Head(ctx, ref); !errors.Is(err, storage.ErrNotFound) {

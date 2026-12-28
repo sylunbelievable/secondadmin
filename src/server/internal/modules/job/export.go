@@ -17,6 +17,7 @@ import (
 
 	"github.com/sylunbelievable/secondadmin/server/internal/config"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/auth"
+	"github.com/sylunbelievable/secondadmin/server/internal/modules/notification"
 	"github.com/sylunbelievable/secondadmin/server/internal/modules/role/system"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/apperr"
 	"github.com/sylunbelievable/secondadmin/server/internal/pkg/db"
@@ -105,9 +106,6 @@ func usersCSV(users []exportUser) ([]byte, error) {
 // RegisterExportUsersHandler 注册租户用户导出任务，上传期间不持有数据库行锁。
 func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator, provider storage.Provider, cfg config.Storage) error {
 	return queue.Register(w, exportSubject, func(ctx context.Context, m queue.JobMeta, p ExportUsersPayload) error {
-		if provider == nil {
-			return queue.PermanentError(apperr.ServiceUnavailable("对象存储未配置", nil))
-		}
 		tid, ok := db.TenantFromContext(ctx)
 		if !ok || tid != m.TenantID || m.JobID == uuid.Nil || p.Status < 0 || p.Status > 2 {
 			return queue.PermanentError(system.Invalid("导出任务参数无效"))
@@ -116,6 +114,19 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		var users []exportUser
 		var alreadyProcessed bool
 		owner := p.RequestedBy
+		// 仅在明确不可重试时通知失败，避免临时故障触发误报。失败事务已回滚，另起租户事务写入通知。
+		fail := func(cause error) error {
+			err := d.WithTx(ctx, func(tx *gorm.DB) error {
+				_, e := notification.Send(ctx, tx, ids, notification.SendInput{
+					UserIDs: []uint64{owner}, Category: notification.CategoryAlert,
+					Title: "用户 CSV 导出失败", Content: "请前往任务中心查看失败原因",
+					BizType: JobKindExportUsersCSV, BizID: m.JobID.String(),
+					ActionURL: "/system/jobs?keyword=" + m.JobID.String(), DedupKey: "export-failed:" + m.JobID.String(),
+				})
+				return e
+			})
+			return queue.PermanentError(errors.Join(cause, err))
+		}
 		err := d.WithReadTx(ctx, func(tx *gorm.DB) error {
 			// 先查收件箱去重标记，重复投递时直接跳过 CSV 生成与对象存储上传。
 			if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM sys_inbox_events WHERE consumer=? AND event_id=?)`, JobKindExportUsersCSV, m.JobID).Row().Scan(&alreadyProcessed); err != nil {
@@ -154,8 +165,11 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		if alreadyProcessed {
 			return nil
 		}
+		if provider == nil {
+			return fail(apperr.ServiceUnavailable("对象存储未配置", nil))
+		}
 		if len(users) > maxExportRows {
-			return queue.PermanentError(fmt.Errorf("导出行数超过上限 %d，请缩小筛选条件后重试", maxExportRows))
+			return fail(fmt.Errorf("导出行数超过上限 %d，请缩小筛选条件后重试", maxExportRows))
 		}
 		data, err := usersCSV(users)
 		if err != nil {
@@ -163,7 +177,7 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 		}
 		size := int64(len(data))
 		if cfg.MaxFileSizeBytes > 0 && size > cfg.MaxFileSizeBytes {
-			return queue.PermanentError(system.Invalid("报表超过文件大小限制"))
+			return fail(system.Invalid("报表超过文件大小限制"))
 		}
 		id, err := ids.NextID()
 		if err != nil {
@@ -195,7 +209,17 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 			if e = setResult(tx, tid, m.JobID, result); e != nil {
 				return e
 			}
-			return system.Changed(tx.Exec(`UPDATE sys_async_jobs SET status='succeeded',last_error='',updated_at=now() WHERE tenant_id=? AND id=?`, tid, m.JobID))
+			if e = system.Changed(tx.Exec(`UPDATE sys_async_jobs SET status='succeeded',last_error='',updated_at=now() WHERE tenant_id=? AND id=?`, tid, m.JobID)); e != nil {
+				return e
+			}
+			// 文件、成功状态、通知及其发件箱必须同时提交。
+			_, e = notification.Send(ctx, tx, ids, notification.SendInput{
+				UserIDs: []uint64{owner}, Category: notification.CategorySystem,
+				Title: "用户 CSV 导出已完成", Content: fmt.Sprintf("已导出 %d 条用户记录（%s），请前往任务中心下载", result.RowCount, result.FileName),
+				BizType: JobKindExportUsersCSV, BizID: m.JobID.String(), Meta: result,
+				ActionURL: "/system/jobs?keyword=" + m.JobID.String(), DedupKey: "export-done:" + m.JobID.String(),
+			})
+			return e
 		})
 		if err != nil || !consumed {
 			// 提交返回歧义错误时必须在主库锁定任务行等待原事务落定，再核对 sys_files 是否已提交；不确定则不盲目删对象。
@@ -208,7 +232,11 @@ func RegisterExportUsersHandler(w *queue.Worker, d *db.DB, ids *idgen.Generator,
 			if checkErr != nil {
 				return errors.Join(err, checkErr)
 			}
-			return errors.Join(err, provider.Delete(reconcileCtx, storage.Ref{Bucket: provider.Bucket(), Key: key, VersionID: meta.VersionID}))
+			err = errors.Join(err, provider.Delete(reconcileCtx, storage.Ref{Bucket: provider.Bucket(), Key: key, VersionID: meta.VersionID}))
+			if errors.Is(err, errQuotaExceeded) {
+				return fail(err)
+			}
+			return err
 		}
 		return nil
 	})
@@ -228,6 +256,8 @@ func reconcileExportCommit(ctx context.Context, d *db.DB, tid uint64, jobID uuid
 	return committed, err
 }
 
+var errQuotaExceeded = system.Invalid("租户存储配额不足")
+
 // 与普通文件上传共用租户行锁，串行检查并增加存储用量。
 func reserveQuota(tx *gorm.DB, tid uint64, size int64) error {
 	var used, limit int64
@@ -236,7 +266,7 @@ func reserveQuota(tx *gorm.DB, tid uint64, size int64) error {
 		return err
 	}
 	if limit > 0 && size > limit-used {
-		return queue.PermanentError(system.Invalid("租户存储配额不足"))
+		return queue.PermanentError(errQuotaExceeded)
 	}
 	return system.Changed(tx.Exec(`UPDATE sys_tenants SET quota=jsonb_set(quota,'{usedStorageBytes}',to_jsonb(?::bigint+?::bigint)),updated_at=now() WHERE id=?`, used, size, tid))
 }
