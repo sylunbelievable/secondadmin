@@ -34,13 +34,13 @@ dev-iris:
 dev-worker:
 	$(DEV_ENV) cd src/server && APP_ENV=dev GOCACHE=$(GO_CACHE) go run ./cmd/worker
 
-# 启动本地依赖：PG17(pgvector)、Redis 7、NATS 2.14+、本地 S3（隔离项目名 secondadmin-dev）
+# 启动本地依赖：PG17(pgvector)、Redis 7、NATS 2.14+、本地 S3（隔离项目名 secondadmin-dev，读取 .env 端口覆盖并等待健康）
 dev-deps:
-	$(DEV_COMPOSE) up -d
+	$(DEV_ENV) $(DEV_COMPOSE) up -d --wait
 
 # 停止并移除本地依赖
 dev-deps-down:
-	$(DEV_COMPOSE) down
+	$(DEV_ENV) $(DEV_COMPOSE) down
 
 # 启动前端 Vite 开发服务器（http://localhost:5173）
 web-dev:
